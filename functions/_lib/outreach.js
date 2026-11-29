@@ -33,7 +33,7 @@ const DDL = [
   "CREATE TABLE IF NOT EXISTS camp_unsub (email TEXT PRIMARY KEY, at TEXT, why TEXT)",
 ];
 /* v54.5: files attached to a send (JSON [{id,name,mime,size}]); the file bytes live in CHAT_KV under cm:att:<id> */
-const MIG = ["ALTER TABLE cm_sends ADD COLUMN atts TEXT", "ALTER TABLE cm_sends ADD COLUMN campaign_id TEXT", /* v55.35 opens */ "ALTER TABLE cm_sends ADD COLUMN opened_at TEXT", "ALTER TABLE cm_sends ADD COLUMN opens INTEGER", "ALTER TABLE cm_sends ADD COLUMN last_open TEXT"];   /* v54.6: campaign_id = a Bulk pitch campaign (pitch.js) */
+const MIG = ["ALTER TABLE cm_sends ADD COLUMN atts TEXT", "ALTER TABLE cm_sends ADD COLUMN campaign_id TEXT", /* v55.35 opens */ "ALTER TABLE cm_sends ADD COLUMN opened_at TEXT", "ALTER TABLE cm_sends ADD COLUMN opens INTEGER", "ALTER TABLE cm_sends ADD COLUMN last_open TEXT", /* v55.38 email lookups use an index instead of reading every send */ "CREATE INDEX IF NOT EXISTS cm_sends_lemail ON cm_sends(lower(email), status)"];   /* v54.6: campaign_id = a Bulk pitch campaign (pitch.js) */
 /* the first client, added once (and again only if the table is emptied and the seed row was never made) */
 export const SEED = { id: "cl_shagun", name: "", business: "Shagun Banquet Hall", email: "singhrajputanmol014@gmail.com", phone: "", city: "Motihari", industry: "Banquet hall / events",
   service: "AI Digital Growth System", amount: "₹50,000 one-time", status: "proposal",

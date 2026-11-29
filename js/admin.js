@@ -995,8 +995,8 @@
   var lwithFiles = function (t) { t = String(t || ""); var missing = LFILES.filter(function (f) { return t.indexOf(f.url) < 0; }); if (!missing.length) return t; var keep = LFILES; LFILES = missing; var b = lfileBlock(); LFILES = keep; var at = t.search(/\n\nAnmol, FODO/); return at > -1 ? t.slice(0, at) + b + t.slice(at) : t + b; };
   /* v55.36 auto email: the FODO services email to every lead still to contact, one by one from the hourly job */
   function liAutoBanner() {
-    api("li/auto").then(function (r) { var a = r.ok && r.auto, el = $("#lq-impbox"); if (!a || !el || el.innerHTML) return;
-      if (a.on) el.innerHTML = '<p class="cf-status ok ad-li-autob">&#9993; Auto email is on: ' + a.sent_today + " of " + a.per_day + " sent today · " + (a.total || 0) + " in total · " + r.left + ' leads left. <button type="button" class="ad-li-lnk" id="lq-autoo">Open</button></p>';
+    api("li/auto?lite=1").then(function (r) { var a = r.ok && r.auto, el = $("#lq-impbox"); if (!a || !el || el.innerHTML) return;
+      if (a.on) el.innerHTML = '<p class="cf-status ok ad-li-autob">&#9993; Auto email is on: ' + a.sent_today + " of " + a.per_day + " sent today · " + (a.total || 0) + ' in total. <button type="button" class="ad-li-lnk" id="lq-autoo">Open</button></p>';
       else if (a.paused_why) el.innerHTML = '<p class="cf-status warn ad-li-autob">Auto email stopped: ' + esc(a.paused_why) + ' <button type="button" class="ad-li-lnk" id="lq-autoo">Open</button></p>';
       var o = $("#lq-autoo"); if (o) o.onclick = function () { el.innerHTML = ""; liAuto(el, a.list || "", null); }; });
   }

@@ -89,7 +89,7 @@ export async function onRequest(ctx) {
           if (a === "sent-list") return json(Object.assign({ ok: true }, await LI.sentList(env, lq)));
           if (a === "lead" && path[2]) return json(Object.assign({ ok: true }, await LI.lead(env, path[2])));
           if (a === "blocklist") return json(Object.assign({ ok: true, defaults: LI.DEFAULT_BLOCK }, await LI.blockList(env)));   /* v55.31 */
-          if (a === "profile-pdf") return json(Object.assign({ ok: true }, await LI.profilePdf(env, null))); if (a === "always-files") return json(Object.assign({ ok: true }, await LI.alwaysFiles(env, null))); if (a === "auto") return json(Object.assign({ ok: true }, await LI.autoStatus(env, { list: q.get("list") })));   /* v55.30 */
+          if (a === "profile-pdf") return json(Object.assign({ ok: true }, await LI.profilePdf(env, null))); if (a === "always-files") return json(Object.assign({ ok: true }, await LI.alwaysFiles(env, null))); if (a === "auto") return json(Object.assign({ ok: true }, await LI.autoStatus(env, { list: q.get("list"), lite: q.get("lite") === "1" })));   /* v55.30 */
           if (a === "imports") return json(Object.assign({ ok: true }, await LI.imports(env)));   /* v55.29 client databases */
           if (a === "stats") return json(Object.assign({ ok: true, statuses: LI.STATUSES, industries: LI.INDUSTRIES }, await LI.stats(env, lq)));
           if (a === "jobs") return json(Object.assign({ ok: true }, await LI.jobs(env)));

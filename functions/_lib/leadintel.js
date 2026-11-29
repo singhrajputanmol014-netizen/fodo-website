@@ -572,7 +572,7 @@ async function sentMap(d, emails) {
 }
 /* leads still "New / Not contacted" whose email was already sent from another FODO tool move to "Email sent" (at most every 5 minutes) */
 export async function syncSent(env, d, force) {
-  if (!force && env.CHAT_KV && (await env.CHAT_KV.get("li:sentsync"))) return 0; if (env.CHAT_KV) await env.CHAT_KV.put("li:sentsync", "1", { expirationTtl: 300 });
+  if (!force && env.CHAT_KV && (await env.CHAT_KV.get("li:sentsync"))) return 0; if (env.CHAT_KV) { try { await env.CHAT_KV.put("li:sentsync", "1", { expirationTtl: 1800 }); } catch (e) { return 0; } }   /* v55.38 every 30 min; KV writes are limited too */
   let n = 0; const t = nowIso();
   for (const src of ["SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0", "SELECT lower(email) FROM cm_pitch_rcpt WHERE status='sent'", "SELECT lower(email) FROM camp_recips WHERE status='sent'"]) {
     try { const r = await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?1 WHERE status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND lower(email) IN (" + src + ")").bind(t).run(); n += (r.meta && r.meta.changes) || 0; } catch (e) {}
@@ -1325,8 +1325,8 @@ export const AUTO_GAPS = [1, 5, 60, 300, 900, 1800, 3600];   /* v55.37 seconds b
 async function autoState(env) { return Object.assign({ on: false, list: "", per_day: 150, interval: 300, sent_today: 0, day: "", total: 0, skip: [] }, J(await env.CHAT_KV.get(AUTO), {}) || {}); }
 async function autoSave(env, st) { st.skip = (st.skip || []).slice(-3000); await env.CHAT_KV.put(AUTO, JSON.stringify(st)); }
 function autoWhere(st) {
+  /* v55.38 no per-row look into cm_sends here (that read millions of rows a day); leads already emailed elsewhere are moved to "Email sent" by syncSent, and autoTick re-checks each one before sending */
   const w = ["archived=0", "status IN ('new','not_contacted')", "COALESCE(email,'')<>''", "email_check='ok'",
-    "NOT EXISTS (SELECT 1 FROM cm_sends s WHERE lower(s.email)=lower(li_businesses.email) AND s.status='sent' AND COALESCE(s.test,0)=0)",
     "id NOT IN (SELECT value FROM json_each(?1))"], a = [JSON.stringify(st.skip || [])];
   if (st.list) { a.push(st.list); w.push("source_ref=?2"); }
   return { sql: " WHERE " + w.join(" AND "), a };
@@ -1334,6 +1334,7 @@ function autoWhere(st) {
 async function autoNext(env, d, st, n) { const W = autoWhere(st); return all(d, "SELECT * FROM li_businesses" + W.sql + " ORDER BY created_at, id LIMIT " + Math.max(1, Math.min(50, n)), ...W.a); }
 export async function autoStatus(env, q) {
   if (!env.CHAT_KV) throw err("Auto email needs CHAT_KV storage.", 503);
+  if (q && q.lite) { const st = await autoState(env); return { auto: Object.assign({}, st, { skip: undefined, skipped: (st.skip || []).length }) }; }   /* v55.38 banner: storage only, no database */
   const d = await ldb(env), OR = await import("./outreach.js"); await OR.cmDb(env); q = q || {};
   const st = await autoState(env), probe = Object.assign({}, st, { list: q.list != null && !st.on ? clip(q.list, 80) : st.list }), W = autoWhere(probe);
   const left = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + W.sql, ...W.a)) || {}).n || 0;
@@ -1382,6 +1383,8 @@ export async function autoTick(env, budgetMs, manual) {
     if (k > 0) { if (Date.now() - t0 + iv > (budgetMs || 35000)) break; await new Promise((ok) => setTimeout(ok, iv)); }   /* keep the chosen gap between emails */
     if (Date.now() - t0 > (budgetMs || 35000)) break;
     const m = servicesEmail(x);
+    try { const was = await d.prepare("SELECT 1 AS y FROM cm_sends WHERE lower(email)=?1 AND status='sent' AND COALESCE(test,0)=0 LIMIT 1").bind(String(x.email).toLowerCase()).first();   /* already emailed from another FODO tool */
+      if (was) { await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?2 WHERE id=?1").bind(x.id, nowIso()).run(); continue; } } catch (e) {}
     try { await emailSend(env, x.id, { to: x.email, subject: m.subject, blocks: m.blocks, attachments: files, confirm: true }, st.by || "auto@fodo.co.in"); sent++; st.sent_today++; st.total = (st.total || 0) + 1; st.last_at = nowIso(); st.last_to = x.email; errs = 0; }
     catch (e) {
       const code = e.status || 500, msg = String(e.message || e).slice(0, 200);

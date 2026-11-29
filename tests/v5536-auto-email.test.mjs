@@ -110,6 +110,16 @@ const ae = async (key) => (await AE({ request: new Request("https://www.fodo.co.
 ok(await ae("") === 401 && await ae("k".repeat(20)) === 200, "5-minute endpoint needs the cron key");
 ok(/\*\/5 \* \* \* \*/.test(fs.readFileSync(".github/workflows/fodo-autoemail.yml", "utf8")), "GitHub runs it every 5 minutes");
 
+/* v55.38 cheap reads */
+const lite = (await LP("auto?lite=1")).j; ok(lite.ok && lite.auto && lite.left === undefined && lite.preview === undefined, "banner status comes from storage only (no database)");
+ok(/CREATE INDEX IF NOT EXISTS cm_sends_lemail ON cm_sends\(lower\(email\), status\)/.test(fs.readFileSync("functions/_lib/outreach.js", "utf8")) && !/NOT EXISTS \(SELECT 1 FROM cm_sends/.test(fs.readFileSync("functions/_lib/leadintel.js", "utf8")), "no per-lead scan of all sends; email lookups use an index");
+X("INSERT INTO li_businesses (id,name,email,email_check,source,source_ref,status,archived,created_at,updated_at) VALUES ('LI-DUP1','Dup Co','Dup@Mail.in','ok','import','Dup test','new',0,'2026','2026')");
+X("INSERT INTO cm_sends (id,at,last_at,email,type,subject,status,test) VALUES ('cm_dupAAAAAA1','2026-11-28T10:00:00Z','2026-11-28T10:00:00Z','dup@mail.in','client','Hi','sent',0)");
+await LP("auto", { action: "start", confirm: true, list: "Dup test", interval: 1 });
+{ const z = JSON.parse(KV.get("li:auto")); z.day = "2000-03-01"; z.last_at = "2000-01-01T00:00:00Z"; KV.set("li:auto", JSON.stringify(z)); }
+before = mails.length; await LIb.autoTick(env, 30000);
+ok(mails.length === before && q1("SELECT status FROM li_businesses WHERE id='LI-DUP1'").status === "email_sent", "a lead already emailed from Client emails is not emailed again, just moved to Sent");
+
 /* pause + unsubscribed */
 X("INSERT INTO li_businesses (id,name,email,email_check,source,source_ref,status,archived,created_at,updated_at) VALUES ('LI-AU1','Unsub Co','gone@unsub.in','ok','import','Auto test','new',0,'2026','2026')");
 try { X("CREATE TABLE IF NOT EXISTS camp_unsub (email TEXT PRIMARY KEY, at TEXT)"); } catch (e) {}

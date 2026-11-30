@@ -93,7 +93,7 @@ ok(ck.counts.ok === 3 && ck.counts.risky === 1 && ck.counts.invalid === 3 && ck.
 const st = (e) => q1("SELECT email_check c, email_reason r FROM li_businesses WHERE email=?", e);
 ok(st("x@deadshop.in").c === "invalid" && /no mail server/.test(st("x@deadshop.in").r), "a domain without a mail server is invalid, with the reason");
 ok(st("design.quickads@gmail.com").c === "blocked" && /quickads/.test(st("design.quickads@gmail.com").r), "quickads marked spam with the reason");
-ok(KV.get("li:mx:greenleafcafe.in") === "1" && KV.get("li:mx:deadshop.in") === "0", "mail-server results are cached");
+ok(q1("SELECT v FROM li_kv WHERE k='li:mx:greenleafcafe.in'").v === "1" && q1("SELECT v FROM li_kv WHERE k='li:mx:deadshop.in'").v === "0", "mail-server results are cached");
 const db = (await LP("imports")).j.lists.find((x) => x.list === "user_data");
 ok(db.valid === 3 && db.risky === 1 && db.bad === 5 && db.unchecked === 0, "database card counts valid / risky / spam-invalid");
 const bad = (await LP("leads?list=user_data&echeck=bad")).j; ok(bad.total === 5 && bad.leads.every((l) => ["invalid", "test", "blocked"].indexOf(l.email_check) > -1 && l.email_reason), "filter: Email spam / invalid (with reasons)");

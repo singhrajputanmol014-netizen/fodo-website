@@ -87,6 +87,8 @@ const DDL = [
 const MIG = ["ALTER TABLE li_businesses ADD COLUMN email_check TEXT", "ALTER TABLE li_businesses ADD COLUMN email_reason TEXT",
   "CREATE INDEX IF NOT EXISTS li_biz_echeck ON li_businesses(source_ref, email_check)",
   /* v55.39 Leads & clients pages read 100 rows from an index instead of sorting all leads */
+  /* v55.41 small settings / state (auto email, every-email files, mail-server cache) live in D1: KV allows only 1,000 writes a day on the free plan */
+  "CREATE TABLE IF NOT EXISTS li_kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)",
   "CREATE INDEX IF NOT EXISTS li_biz_st_score ON li_businesses(archived, status, score)", "CREATE INDEX IF NOT EXISTS li_biz_st_upd ON li_businesses(archived, status, updated_at)", "CREATE INDEX IF NOT EXISTS li_biz_mail ON li_businesses(email_check, status)"];
 export async function ldb(env) {
   const d = await adb(env); if (!d) throw err("Database not connected.", 503);
@@ -562,6 +564,15 @@ export async function list(env, q) {
   if (miss.length) { try { const H = {}; ((await d.prepare("SELECT business_id AS b, MAX(at) AS at FROM li_outreach WHERE to_status='email_sent' AND business_id IN (SELECT value FROM json_each(?1)) GROUP BY business_id").bind(JSON.stringify(miss)).all()).results || []).forEach((h) => { H[h.b] = h.at; }); rows.forEach((r) => { if (!r.sent_at && H[r.id]) { r.sent_at = H[r.id]; r.sent_via = "Lead page"; } }); } catch (e) {} }
   return { leads: rows, total, page, pages: Math.max(1, Math.ceil(total / lim)), per: lim, stages: stageCounts };
 }
+/* v55.41 D1-backed key/value for Lead Intelligence; reads fall back to the old KV value once (no KV writes from here) */
+async function kget(env, k) {
+  const d = await ldb(env);
+  const r = await d.prepare("SELECT v, exp FROM li_kv WHERE k=?1").bind(k).first();
+  if (r) return r.exp && r.exp < Date.now() ? null : r.v;
+  try { return env.CHAT_KV ? await env.CHAT_KV.get(k) : null; } catch (e) { return null; }
+}
+async function kput(env, k, v, ttlSec) { const d = await ldb(env); await d.prepare("INSERT INTO li_kv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v=excluded.v, exp=excluded.exp").bind(k, String(v), ttlSec ? Date.now() + ttlSec * 1000 : null).run(); }
+async function kdel(env, k) { const d = await ldb(env); await d.prepare("INSERT INTO li_kv (k, v, exp) VALUES (?1, NULL, 1) ON CONFLICT(k) DO UPDATE SET v=NULL, exp=1").bind(k).run(); }   /* a tombstone so the old KV value is not read back */
 const HUMAN_OPEN = "(julianday(last_open) - julianday(at)) * 86400 > 60";   /* v55.40 */
 const OPENED_SQL = "lower(email) IN (SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND opened_at IS NOT NULL AND " + HUMAN_OPEN + ")";
 /* v55.32 which of these emails already got an email from FODO (lead emails, client emails, Bulk pitch, Email campaigns); tests excluded */
@@ -579,7 +590,7 @@ async function sentMap(d, emails) {
 }
 /* leads still "New / Not contacted" whose email was already sent from another FODO tool move to "Email sent" (at most every 5 minutes) */
 export async function syncSent(env, d, force) {
-  if (!force && env.CHAT_KV && (await env.CHAT_KV.get("li:sentsync"))) return 0; if (env.CHAT_KV) { try { await env.CHAT_KV.put("li:sentsync", "1", { expirationTtl: 1800 }); } catch (e) { return 0; } }   /* v55.38 every 30 min; KV writes are limited too */
+  if (!force && (await kget(env, "li:sentsync"))) return 0; await kput(env, "li:sentsync", "1", 1800);   /* v55.38 every 30 min; KV writes are limited too */
   let n = 0; const t = nowIso();
   for (const src of ["SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0", "SELECT lower(email) FROM cm_pitch_rcpt WHERE status='sent'", "SELECT lower(email) FROM camp_recips WHERE status='sent'"]) {
     try { const r = await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?1 WHERE status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND lower(email) IN (" + src + ")").bind(t).run(); n += (r.meta && r.meta.changes) || 0; } catch (e) {}
@@ -932,9 +943,9 @@ export function servicesEmail(x) {
 }
 /* the company profile PDF that goes with the services email: kept once, picked up automatically */
 export async function profilePdf(env, b) {
-  if (b && b.set) { const f = b.set; if (!/^ca_/.test(String(f.id || ""))) throw err("Upload the PDF first."); const v = { id: clip(f.id, 60), name: clip(f.name, 120), size: +f.size || 0, url: clip(f.url, 200), at: nowIso() }; await env.CHAT_KV.put("li:profile_pdf", JSON.stringify(v)); return { file: v }; }
-  if (b && b.clear) { await env.CHAT_KV.delete("li:profile_pdf"); return { file: null }; }
-  const v = J(await env.CHAT_KV.get("li:profile_pdf"), null);
+  if (b && b.set) { const f = b.set; if (!/^ca_/.test(String(f.id || ""))) throw err("Upload the PDF first."); const v = { id: clip(f.id, 60), name: clip(f.name, 120), size: +f.size || 0, url: clip(f.url, 200), at: nowIso() }; await kput(env, "li:profile_pdf", JSON.stringify(v)); return { file: v }; }
+  if (b && b.clear) { await kdel(env, "li:profile_pdf"); return { file: null }; }
+  const v = J(await kget(env, "li:profile_pdf"), null);
   if (v && !(await env.CHAT_KV.get("cm:att:" + v.id))) return { file: null, expired: v.name };   /* uploaded files are kept 180 days */
   return { file: v };
 }
@@ -942,12 +953,12 @@ export async function profilePdf(env, b) {
 const ALWAYS = "li:always_files";
 export async function alwaysFiles(env, b) {
   if (!env.CHAT_KV) return { files: [], expired: [] };
-  b = b || {}; let L = J(await env.CHAT_KV.get(ALWAYS), null);
-  if (!Array.isArray(L)) { L = []; const p = J(await env.CHAT_KV.get("li:profile_pdf"), null); if (p && p.id) L.push(p); }
+  b = b || {}; let L = J(await kget(env, ALWAYS), null);
+  if (!Array.isArray(L)) { L = []; const p = J(await kget(env, "li:profile_pdf"), null); if (p && p.id) L.push(p); }
   if (b.add) { const f = b.add; if (!/^ca_/.test(String(f.id || ""))) throw err("Upload the file first.");
     if (!L.some((x) => x.id === f.id)) { if (L.length >= 5) throw err("Up to 5 files can go with every email. Remove one first."); L.push({ id: clip(f.id, 60), name: clip(f.name, 120), size: +f.size || 0, url: clip(f.url, 200), at: nowIso() }); } }
-  if (b.remove) { L = L.filter((x) => x.id !== String(b.remove)); const p = J(await env.CHAT_KV.get("li:profile_pdf"), null); if (p && p.id === String(b.remove)) await env.CHAT_KV.delete("li:profile_pdf"); }
-  if (b.add || b.remove) await env.CHAT_KV.put(ALWAYS, JSON.stringify(L));
+  if (b.remove) { L = L.filter((x) => x.id !== String(b.remove)); const p = J(await kget(env, "li:profile_pdf"), null); if (p && p.id === String(b.remove)) await kdel(env, "li:profile_pdf"); }
+  if (b.add || b.remove) await kput(env, ALWAYS, JSON.stringify(L));
   const files = [], expired = []; for (const f of L) { if (await env.CHAT_KV.get("cm:att:" + f.id)) files.push(f); else expired.push(f.name); }   /* uploaded files are kept 180 days */
   return { files, expired };
 }
@@ -1272,8 +1283,8 @@ export const CHECK_LABEL = { ok: "Valid", risky: "Risky", invalid: "Invalid", te
 const BAD_CHECK = ["invalid", "test", "blocked"];
 export const DEFAULT_BLOCK = ["quickads", "88ventures", "brandbooster"];
 export async function blockList(env, b) {
-  if (b && Array.isArray(b.words)) { const w = [...new Set(b.words.map((x) => String(x || "").toLowerCase().trim().replace(/^@/, "")).filter((x) => x.length >= 3 && x.length <= 60))].slice(0, 300); await env.CHAT_KV.put("li:blocklist", JSON.stringify(w)); return { words: w }; }
-  const v = J(await env.CHAT_KV.get("li:blocklist"), null); return { words: Array.isArray(v) ? v : DEFAULT_BLOCK.slice() };
+  if (b && Array.isArray(b.words)) { const w = [...new Set(b.words.map((x) => String(x || "").toLowerCase().trim().replace(/^@/, "")).filter((x) => x.length >= 3 && x.length <= 60))].slice(0, 300); await kput(env, "li:blocklist", JSON.stringify(w)); return { words: w }; }
+  const v = J(await kget(env, "li:blocklist"), null); return { words: Array.isArray(v) ? v : DEFAULT_BLOCK.slice() };
 }
 const squash = (t) => String(t || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9.@-]/g, "");
 /* pure part (no network): returns [check, reason] or null when only the MX check is left */
@@ -1296,9 +1307,9 @@ export function emailVerdict(email, name, words) {
 }
 async function mxOk(env, d, dom) {
   if (FREEMAIL.test(dom) || /^(gmail|yahoo|outlook|hotmail|icloud|proton|zoho)\./.test(dom)) return true;
-  const k = "li:mx:" + dom, c = await env.CHAT_KV.get(k); if (c === "1") return true; if (c === "0") return false;
+  const k = "li:mx:" + dom, c = await kget(env, k); if (c === "1") return true; if (c === "0") return false;
   const r = await mxCheck(env, d, dom); if (r === "not checked") return null;
-  const okk = /MX found/.test(r); await env.CHAT_KV.put(k, okk ? "1" : "0", { expirationTtl: 30 * 86400 }); return okk;
+  const okk = /MX found/.test(r); await kput(env, k, okk ? "1" : "0", 30 * 86400); return okk;
 }
 /* one step: up to 500 rows of one database (or all imports), at most 40 new domains looked up; the browser calls until done */
 export async function emailCheck(env, b, by) {
@@ -1309,7 +1320,7 @@ export async function emailCheck(env, b, by) {
   const out = [], cnt = { ok: 0, risky: 0, invalid: 0, test: 0, blocked: 0, waiting: 0 }, mx = {}, V = rows.map((r) => emailVerdict(r.email, r.name, words));
   /* mail-server lookups: cached ones first, then up to 40 new domains per step, 10 at a time */
   const doms = [...new Set(rows.filter((r, i) => !V[i]).map((r) => String(r.email).toLowerCase().split("@")[1]))], fresh = [];
-  for (const dom of doms) { if (FREEMAIL.test(dom) || /^(gmail|yahoo|outlook|hotmail|icloud|proton|zoho)\./.test(dom)) { mx[dom] = true; continue; } const c = await env.CHAT_KV.get("li:mx:" + dom); if (c === "1" || c === "0") mx[dom] = c === "1"; else fresh.push(dom); }
+  for (const dom of doms) { if (FREEMAIL.test(dom) || /^(gmail|yahoo|outlook|hotmail|icloud|proton|zoho)\./.test(dom)) { mx[dom] = true; continue; } const c = await kget(env, "li:mx:" + dom); if (c === "1" || c === "0") mx[dom] = c === "1"; else fresh.push(dom); }
   const now = fresh.slice(0, 40);
   for (let i = 0; i < now.length; i += 10) { const part = now.slice(i, i + 10); const res = await Promise.all(part.map((dom) => mxOk(env, d, dom))); part.forEach((dom, k) => { mx[dom] = res[k]; }); }
   rows.forEach((r, i) => {
@@ -1329,8 +1340,8 @@ export async function emailCheck(env, b, by) {
    Speed is capped by the hourly client-mail limit (CLIENT_MAIL_HOURLY, default 20) and the daily limit chosen when starting. */
 const AUTO = "li:auto";
 export const AUTO_GAPS = [1, 5, 60, 300, 900, 1800, 3600];   /* v55.37 seconds between two emails */
-async function autoState(env) { return Object.assign({ on: false, list: "", per_day: 150, interval: 300, sent_today: 0, day: "", total: 0, skip: [] }, J(await env.CHAT_KV.get(AUTO), {}) || {}); }
-async function autoSave(env, st) { st.skip = (st.skip || []).slice(-3000); await env.CHAT_KV.put(AUTO, JSON.stringify(st)); }
+async function autoState(env) { const st = Object.assign({ on: false, list: "", per_day: 150, interval: 300, sent_today: 0, day: "", total: 0, skip: [] }, J(await kget(env, AUTO), {}) || {}); Object.defineProperty(st, "_was", { value: JSON.stringify(st), enumerable: false }); return st; }
+async function autoSave(env, st) { st.skip = (st.skip || []).slice(-3000); const v = JSON.stringify(st); if (st._was === v) return; await kput(env, AUTO, v); }   /* v55.41 in D1, and only when something changed */
 function autoWhere(st) {
   /* v55.38 no per-row look into cm_sends here (that read millions of rows a day); leads already emailed elsewhere are moved to "Email sent" by syncSent, and autoTick re-checks each one before sending */
   const w = ["archived=0", "status IN ('new','not_contacted')", "COALESCE(email,'')<>''", "email_check='ok'",
@@ -1352,7 +1363,7 @@ export async function autoStatus(env, q) {
 }
 export async function autoSet(env, b, by) {
   b = b || {}; const st = await autoState(env), t = nowIso();
-  if (b.action === "pause") { st.on = false; st.paused_at = t; await autoSave(env, st); return autoStatus(env); }
+  if (b.action === "pause") { st.on = false; st.paused_at = t; st.paused_why = null; await autoSave(env, st); try { return await autoStatus(env); } catch (e) { return autoStatus(env, { lite: true }); } }
   if (b.action === "test") {
     const d = await ldb(env), first = (await autoNext(env, d, Object.assign({}, st, { list: b.list != null ? clip(b.list, 80) : st.list }), 1))[0];
     if (!first) throw err("No lead is waiting for the auto email.");

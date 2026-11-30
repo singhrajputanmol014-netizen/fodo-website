@@ -98,7 +98,7 @@ ok(all2.stages.opened >= 1 && (await LP("leads?stage=contacted&seen=1&limit=100"
 ok((await LP("leads?stage=contacted&seen=0&limit=100")).j.leads.some((l) => l.id === "LI-BOT1") && !(await LP("leads?stage=contacted&seen=0&limit=100")).j.leads.some((l) => l.id === "LI-SEEN1"), "Not opened filter");
 const SL = (await LP("sent-list")).j; ok(SL.ok, "Sent & replies still loads");
 const AJ = fs.readFileSync("js/admin.js", "utf8");
-ok(/var lseen = function/.test(AJ) && /Not opened yet/.test(AJ) && /&#128065; Seen/.test(AJ) && /s\.opened_at \?/.test(AJ), "Seen / Not opened yet shown in Leads, Sent & replies and the Client emails log");
+ok(/var lseen = function/.test(AJ) && /Not opened yet/.test(AJ) && /&#128065; Seen/.test(AJ) && /s\.opened_at && s\.last_open/.test(AJ), "Seen / Not opened yet shown in Leads, Sent & replies and the Client emails log");
 ok(/📌 Attach file<input type="file" multiple hidden data-fup="all">/.test(AJ) && /Only for this email/.test(AJ) && /data-astop=/.test(AJ), "attaching a file keeps it for every new email (one-time option kept)");
 ok(/opened_at: r\.opened_at/.test(fs.readFileSync("functions/_lib/outreach.js", "utf8")), "send log returns opens");
 

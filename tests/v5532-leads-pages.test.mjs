@@ -82,7 +82,7 @@ X("INSERT INTO cm_sends (id,at,email,type,subject,status,test) VALUES ('s3','202
 const PI = await import("../functions/_lib/pitch.js"); try { await PI.loadRecipients(env, "none", { csv: "" }); } catch (e) {}
 try { X("CREATE TABLE IF NOT EXISTS cm_pitch_rcpt (campaign_id TEXT, email TEXT, name TEXT, business TEXT, city TEXT, status TEXT, override INTEGER DEFAULT 0, send_id TEXT, provider_id TEXT, error TEXT, at TEXT, PRIMARY KEY (campaign_id, email))"); } catch (e) {}
 X("INSERT INTO cm_pitch_rcpt (campaign_id,email,status,at) VALUES ('c1','CLIENT4@shop4.in','sent','2026-11-28T09:00:00Z')");
-KV.delete("li:sentsync");
+X("DELETE FROM li_kv WHERE k='li:sentsync'");
 const all = (await LP("leads?limit=300&sort=name")).j.leads, by = (e) => all.find((l) => l.email === e);
 ok(by("client1@shop1.in").sent_at && by("client1@shop1.in").sent_via === "Email" && by("client1@shop1.in").status === "email_sent", "an email sent from Client emails shows Sent and moves the lead to Email sent");
 ok(by("client4@shop4.in").sent_via === "Bulk pitch" && by("client4@shop4.in").status === "email_sent", "Bulk pitch sends count (email matched without case)");

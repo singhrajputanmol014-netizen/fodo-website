@@ -88,6 +88,14 @@ res = await hit("nonsense'--"); ok(res.status === 200, "a bad id still gets the 
 
 const L = (await LP("leads?stage=contacted&limit=50")).j.leads.find((l) => l.id === "LI-SEEN1");
 ok(L && L.seen_at && L.opens === 2 && L.sent_via === "Email", "Sent leads shows Seen with the open count");
+/* v55.40 an open within a minute of sending is a scanner, not a person */
+X("INSERT INTO li_businesses (id,name,email,source,status,archived,created_at,updated_at) VALUES ('LI-BOT1','Bot Shop','owner@botshop.in','import','email_sent',0,'2026','2026')");
+const nowS = new Date().toISOString(); X("INSERT INTO cm_sends (id,at,last_at,email,type,subject,status,test) VALUES ('cm_botAAAAAA1','" + nowS + "','" + nowS + "','owner@botshop.in','lead_intel','Hi','sent',0)");
+await hit("cm_botAAAAAA1");
+const all2 = (await LP("leads?stage=contacted&limit=100")).j, Bt = all2.leads.find((l) => l.id === "LI-BOT1");
+ok(Bt && !Bt.seen_at && Bt.seen_bot, "scanner open right after sending is not shown as Seen");
+ok(all2.stages.opened >= 1 && (await LP("leads?stage=contacted&seen=1&limit=100")).j.leads.every((l) => l.seen_at) && (await LP("leads?stage=contacted&seen=1&limit=100")).j.leads.some((l) => l.id === "LI-SEEN1"), "Opened filter lists only people who opened");
+ok((await LP("leads?stage=contacted&seen=0&limit=100")).j.leads.some((l) => l.id === "LI-BOT1") && !(await LP("leads?stage=contacted&seen=0&limit=100")).j.leads.some((l) => l.id === "LI-SEEN1"), "Not opened filter");
 const SL = (await LP("sent-list")).j; ok(SL.ok, "Sent & replies still loads");
 const AJ = fs.readFileSync("js/admin.js", "utf8");
 ok(/var lseen = function/.test(AJ) && /Not opened yet/.test(AJ) && /&#128065; Seen/.test(AJ) && /s\.opened_at \?/.test(AJ), "Seen / Not opened yet shown in Leads, Sent & replies and the Client emails log");

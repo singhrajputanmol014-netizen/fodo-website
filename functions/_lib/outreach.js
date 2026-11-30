@@ -201,7 +201,7 @@ async function resend(env, o) {
   if (!r.ok || !j.id) return { ok: false, error: "Resend " + r.status + (j.message ? ": " + String(j.message).slice(0, 180) : "") };
   return { ok: true, id: j.id, via: "resend" };
 }
-const pubSend = (r) => r && { id: r.id, at: r.at, last_at: r.last_at, admin: r.admin, client_id: r.client_id, email: r.email, type: r.type, type_label: (T.TYPES[r.type] || { label: r.type }).label, subject: r.subject, status: r.status, provider_id: r.provider_id, error: r.error, test: !!r.test, marketing: !!r.marketing, attempts: r.attempts || 1, opened_at: r.opened_at || null, opens: r.opens || 0, attachments: (() => { try { return JSON.parse(r.atts || "[]").map((a) => ({ name: a.name, size: a.size })); } catch (e) { return []; } })() };
+const pubSend = (r) => r && { id: r.id, at: r.at, last_at: r.last_at, admin: r.admin, client_id: r.client_id, email: r.email, type: r.type, type_label: (T.TYPES[r.type] || { label: r.type }).label, subject: r.subject, status: r.status, provider_id: r.provider_id, error: r.error, test: !!r.test, marketing: !!r.marketing, attempts: r.attempts || 1, opened_at: r.opened_at || null, opens: r.opens || 0, last_open: r.last_open || null, attachments: (() => { try { return JSON.parse(r.atts || "[]").map((a) => ({ name: a.name, size: a.size })); } catch (e) { return []; } })() };
 export async function usedThisHour(env) { const d = await cmDb(env); const r = await one(d, "SELECT COUNT(*) AS n FROM cm_sends WHERE test=0 AND last_at > ?1", new Date(Date.now() - 3600e3).toISOString()); return (r && r.n) || 0; }
 
 /* b: { client_id | client, type, subject, blocks, vars, marketing, test, to (test only), confirm, override } */

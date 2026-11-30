@@ -85,7 +85,9 @@ const DDL = [
 ];
 /* v55.31 email list cleaning: every email gets a check result before any marketing email goes out */
 const MIG = ["ALTER TABLE li_businesses ADD COLUMN email_check TEXT", "ALTER TABLE li_businesses ADD COLUMN email_reason TEXT",
-  "CREATE INDEX IF NOT EXISTS li_biz_echeck ON li_businesses(source_ref, email_check)"];
+  "CREATE INDEX IF NOT EXISTS li_biz_echeck ON li_businesses(source_ref, email_check)",
+  /* v55.39 Leads & clients pages read 100 rows from an index instead of sorting all leads */
+  "CREATE INDEX IF NOT EXISTS li_biz_st_score ON li_businesses(archived, status, score)", "CREATE INDEX IF NOT EXISTS li_biz_st_upd ON li_businesses(archived, status, updated_at)", "CREATE INDEX IF NOT EXISTS li_biz_mail ON li_businesses(email_check, status)"];
 export async function ldb(env) {
   const d = await adb(env); if (!d) throw err("Database not connected.", 503);
   await SCH.setup(d, "leadintel", async () => { await SCH.ddl(d, DDL); await SCH.alters(d, MIG); });

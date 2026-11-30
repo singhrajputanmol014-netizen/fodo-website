@@ -97,10 +97,10 @@
   function liveTick() {
     var tab = (location.hash || "#overview").slice(1).split("/")[0] || "overview", el = $("#ad-live");
     if (el) el.innerHTML = LIVE[tab] ? '<i></i>Live · ' + new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
-    if (!LIVE[tab] || document.hidden || document.querySelector(".ad-dlg,.cfx:not([hidden])")) return;
+    if (!LIVE[tab] || document.hidden || !document.hasFocus() || document.querySelector(".ad-dlg,.cfx:not([hidden])")) return;   /* v55.39 only while you are looking at it */
     ({ overview: overview, traffic: trafficView, activity: activityView }[tab])(true);
   }
-  setInterval(function () { if (ME) liveTick(); }, 20000);
+  setInterval(function () { if (ME) liveTick(); }, 120000);   /* v55.39 every 2 minutes (was 20 s): each refresh reads the whole database */
   function route() {
     var h = (location.hash || "#overview").slice(1), parts = h.split("/"), tab = parts[0] || "overview";
     root.querySelectorAll(".ad-nav a[data-tab]").forEach(function (a) { var on = a.dataset.tab === tab || (tab === "user" && a.dataset.tab === "users") || (tab === "business" && a.dataset.tab === "businesses") || (tab === "report" && a.dataset.tab === "xrays") || (tab === "li-lead" && a.dataset.tab === "li-leads"); a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });

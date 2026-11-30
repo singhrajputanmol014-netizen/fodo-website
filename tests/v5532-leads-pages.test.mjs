@@ -102,6 +102,11 @@ ok(ct.leads.some((l) => l.email === "client1@shop1.in") && !op.leads.some((l) =>
 ok((await LP("leads?stage=open&status=email_sent&limit=5")).j.total === ct.leads.filter((l) => l.status === "email_sent").length, "a chosen status wins over the stage");
 const AJ3 = fs.readFileSync("js/admin.js", "utf8");
 ok(/"li-contacted", "Sent leads"/.test(AJ3) && /stage: "open"/.test(AJ3) && /stage: "contacted"/.test(AJ3) && /To contact <b>/.test(AJ3), "Sent leads page in the menu, Leads & clients asks for open leads only");
+/* v55.39 fewer database reads */
+const ADM = fs.readFileSync("functions/api/admin/[[path]].js", "utf8");
+ok(/cached\("overview", \(\) => overview\(d\)\)/.test(ADM) && /cached\("traffic" \+ days/.test(ADM) && /caches\.default/.test(ADM), "overview and traffic reports are served from a 2-minute edge cache");
+ok(/liveTick\(\); \}, 120000\)/.test(AJ3) && /!document\.hasFocus\(\)/.test(AJ3), "live refresh every 2 minutes, only while the Admin window is in front");
+ok(q1("SELECT name FROM sqlite_master WHERE type='index' AND name='li_biz_st_score'"), "status + score index for the leads pages");
 /* email check across all leads (not only one database) */
 globalThis.fetch = ((orig) => async (u, o) => { if (/cloudflare-dns\.com/.test(String(u))) return Response.json({ Answer: [{ type: 15, data: "10 mx" }] }); return orig(u, o); })(globalThis.fetch);
 X("INSERT INTO li_businesses (id,name,email,source,status,archived,created_at,updated_at) VALUES ('LI-SRCH1','Search Find','noreply@found.in','google_places','new',0,'2026','2026')");

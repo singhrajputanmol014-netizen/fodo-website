@@ -53,7 +53,7 @@ export async function onRequest(ctx) {
     if (m === "GET") {
       if (["help", "mail", "mailone", "chats", "chat"].indexOf(p0) > -1) { const hr = await helpGet(env, path, q, role); if (hr) return hr; }   // v20 help desk
       if (p0 === "me") return json({ ok: true, role, email: u.email, name: u.name, plans: ORDER.map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price })), features: Object.keys(FEATURE_INFO).map((id) => ({ id, label: FEATURE_INFO[id].label })) });
-      if (p0 === "overview") return json(Object.assign({ ok: true, role }, await overview(d)));
+      if (p0 === "overview") return json(Object.assign({ ok: true, role }, await cached("overview", () => overview(d))));   /* v55.39 2-minute cache: this report reads every account, run and event row */
       if (p0 === "studio" && ["inbox", "connect"].indexOf(path[1]) > -1) {   // v53.3 FODO's Gmail inside Admin ▸ Studio (owners only: a personal mailbox)
         if (role !== "owner") return json({ ok: false, readOnly: true, reason: "Only FODO owners can open the mailbox." }, 403);
         try {
@@ -112,7 +112,7 @@ export async function onRequest(ctx) {
       if (p0 === "runs") { const s = clean(q.get("q"), 80); const r = await d.prepare("SELECT r.job_id, r.domain, r.tier, r.credit, r.score, r.completeness, r.status, r.created_at, r.client_id, u.email, u.id AS uid FROM acct_runs r LEFT JOIN acct_users u ON u.id = r.user_id" + (s ? " WHERE r.domain LIKE ?1 OR u.email LIKE ?1" : "") + " ORDER BY r.created_at DESC LIMIT 200").bind(...(s ? ["%" + s + "%"] : [])).all(); return json({ ok: true, items: r.results || [] }); }
       if (p0 === "orders") { const r = await d.prepare("SELECT o.order_id, o.kind, o.item, o.amount, o.status, o.created_at, o.paid_at, u.email, u.id AS uid FROM acct_orders o LEFT JOIN acct_users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 200").all(); return json({ ok: true, items: r.results || [] }); }
       if (p0 === "leads") return json({ ok: true, items: await leads(d) });
-      if (p0 === "traffic") return json(Object.assign({ ok: true, role }, await trafficReport(env, Math.round(+q.get("days") || 30))));
+      if (p0 === "traffic") { const days = Math.round(+q.get("days") || 30); return json(Object.assign({ ok: true, role }, await cached("traffic" + days, () => trafficReport(env, days)))); }
       if (p0 === "events") { const r = await d.prepare("SELECT e.kind, e.detail, e.created_at, u.email, u.phone, u.name, u.id AS uid FROM acct_events e LEFT JOIN acct_users u ON u.id = e.user_id ORDER BY e.id DESC LIMIT ?1").bind(Math.min(5000, Math.max(1, +q.get("limit") || 200))).all(); return json({ ok: true, items: r.results || [] }); }
       if (p0 === "viewers") { const r = await d.prepare("SELECT email, role, added_by, added_at FROM acct_admins ORDER BY added_at").all(); return json({ ok: true, role, items: r.results || [] }); }
       if (p0 === "costs") return json(Object.assign({ role }, await costs(env, d, Math.round(+q.get("days") || 30))));
@@ -302,6 +302,15 @@ async function grant(env, d, admin, t, b) {
 
 const one = async (d, sql, ...a) => (await d.prepare(sql).bind(...a).first()) || {};
 const all = async (d, sql, ...a) => (await d.prepare(sql).bind(...a).all()).results || [];
+/* v55.39 D1 free plan allows 5M rows read a day. Heavy admin reports are kept 2 minutes in the free edge cache (Cache API, no KV / D1 cost),
+   so an Admin tab left open, or several people looking, costs one database read every 2 minutes instead of one every 20 seconds per tab. */
+async function cached(name, fn, ttl) {
+  const c = typeof caches !== "undefined" && caches.default, key = c && new Request("https://cache.fodo.internal/admin/" + name);
+  if (c) { try { const hit = await c.match(key); if (hit) return Object.assign(await hit.json(), { cached: true }); } catch (e) {} }
+  const v = await fn();
+  if (c) { try { await c.put(key, new Response(JSON.stringify(v), { headers: { "content-type": "application/json", "cache-control": "max-age=" + (ttl || 120) } })); } catch (e) {} }
+  return v;
+}
 async function overview(d) {
   const now = nowIso(), d7 = daysAgo(7), d30 = daysAgo(30), m0 = now.slice(0, 7);
   const [U, R, O, act7, act1, plans, series, sRuns, sLogins, sRev, feats, doms, tiers, recent, funnel, owners] = await Promise.all([

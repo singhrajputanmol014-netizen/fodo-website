@@ -574,7 +574,7 @@ html[data-theme="dark"] .hero-studio h1.lens-type .fade{background:linear-gradie
 .hero-pills a{font-size:14px;font-weight:600;color:var(--ink);text-decoration:none;background:var(--surface);padding:10px 16px;border-radius:999px;box-shadow:var(--shadow-card);transition:transform .2s var(--ease),box-shadow .2s}
 .hero-pills a:hover{transform:translateY(-2px);box-shadow:var(--shadow-lift)}
 /* inner heroes: centered, aside becomes a pill row */.hero.hero-art{text-align:center}
-.hero-art .container{display:flex!important;flex-direction:column;align-items:center}
+.hero-art .container{display:flex!important;flex-direction:column;align-items:center!important}   /* v55.45: !important, an older rule (align-items:end!important) pushed every inner-page hero to the right on wide screens */
 .hero-art .ha-text{display:flex;flex-direction:column;align-items:center}
 .hero-art h1{max-width:16ch!important;font-size:clamp(44px,6.2vw,92px)!important;line-height:.98;margin-inline:auto}
 .hero-art.long h1{font-size:clamp(38px,4.8vw,72px)!important;max-width:18ch!important}
@@ -1909,3 +1909,5 @@ html body .bot-panel header .bot-av-logo::after,html body .bot-panel header .bot
 .mt-name{margin:0;font-size:22px;letter-spacing:.06em;text-transform:uppercase}
 .mt-li{display:inline-flex;align-items:center;gap:10px;margin-top:24px;min-height:44px;padding:0 26px;border:1.5px solid var(--signal);border-radius:8px;color:var(--text);text-decoration:none;font-weight:700;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
 .mt-li:hover,.mt-li:focus-visible{background:var(--signal);color:#fff}
+/* v55.45 inner-page headlines use the full row, so a three-line headline becomes two balanced lines on desktop */
+@media (min-width:901px){.hero-art h1,.hero-art.long h1{max-width:min(100%,1240px)!important;text-wrap:balance}}

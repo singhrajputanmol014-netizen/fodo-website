@@ -38,7 +38,7 @@ FOUNDER3_PHONE = "+919999378143"
 
 ORG_ID, BIZ_ID, SITE_ID, FOUNDER_ID = SITE + "/#organization", SITE + "/#business", SITE + "/#website", SITE + "/about/#founder"
 COFOUNDER_ID = SITE + "/about/#cofounder"
-FOUNDER3_ID = SITE + "/founders/#ravi-singh"
+FOUNDER3_ID = SITE + "/team/#ravi-singh"
 AREA_SERVED = [{"@type": "Country", "name": n} for n in
                ["India", "United Arab Emirates", "United Kingdom", "United States", "Canada", "Australia", "Singapore"]]
 KNOWS_ABOUT = ["Digital marketing", "Search engine optimisation", "Local SEO", "Google Ads", "Meta Ads", "LinkedIn Ads", "Content marketing",
@@ -77,7 +77,7 @@ def cofounder_person():
 
 def founder3_person():
     return {"@type": "Person", "@id": FOUNDER3_ID, "name": FOUNDER3, "jobTitle": "Founder & Chief Growth Officer", "worksFor": {"@id": ORG_ID},
-            "url": SITE + "/founders/#ravi-singh", "email": FOUNDER3_EMAIL, "telephone": FOUNDER3_PHONE, "sameAs": [FOUNDER3_LINKEDIN]}
+            "url": SITE + "/team/#ravi-singh", "email": FOUNDER3_EMAIL, "telephone": FOUNDER3_PHONE, "sameAs": [FOUNDER3_LINKEDIN]}
 
 def provider_ref():
     """Short reference used by Service / location schema so every page points at the same entity."""

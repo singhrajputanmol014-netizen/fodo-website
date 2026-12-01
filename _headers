@@ -9,6 +9,8 @@
   Cache-Control: public, max-age=2592000
 /assets/work/*
   Cache-Control: public, max-age=2592000
+/assets/video/*
+  Cache-Control: public, max-age=2592000
 /assets/brands/*
   Cache-Control: public, max-age=2592000
 /js/*

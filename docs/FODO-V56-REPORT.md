@@ -41,13 +41,17 @@ Two columns on wide screens: the article, and a sticky side column with the pill
 - Cookie notice: a small card in the bottom-left corner on desktop instead of a bar across the hero.
 - `theme-glass.css?v=…c` stamp typo, static footer `founders/` link (now `team/`), team page title, brand logo width / height.
 
+## v56.1 (same day): more Flow visuals + one video loop
+- 11 more illustrations in the same style (`assets/visuals/`): one banner at the top of each of the 7 industry pages (`IND_VIS`), Growth Lab, Founding Programme, Become a FODO Pro, and the Growth System section on the home page (`BANNER()`, `.vis-banner`, 4:3 source shown 2:1). Visible marks removed as before (these also carried a small round "AI" badge on two images; patched from neighbouring texture).
+- One 8 s Flow video (Omni 1.2 Flash, 720p, one take, 24 credits) from the "standout" image: cropped to 4:3 so the mark is outside the frame, played forward then backward as a 16 s loop (`assets/video/standout-800.mp4` 486 KB, `.webm` 415 KB). `VIDEO_VIS()` keeps the `<img>` in the HTML; `js/vis-video.js` attaches the clip only on screens 1024 px and wider, with motion allowed and no Save-Data, when the figure comes into view; muted, paused off screen. Phones never download it.
+- `_headers`: `/assets/video/*` cached 30 days. Tests: `tests/v56-site.test.mjs` now 54 checks (loop plays on desktop, no video element on a phone).
+
 ## Decided against / left as is
 - **Per-page share images**: drawn, shown to the owner, rejected. Every page keeps `assets/og-fodo.jpg`.
 - **Site-wide `X-Frame-Options`**: `tests/v35` forbids one because it would clash with the stricter headers on the Brain and admin paths. Not added.
 - **Footer heading level** (h2 then h4): on phones the footer headings become accordion buttons, so `aria-level` is not allowed there. Left as before; Lighthouse accessibility stays 98.
 - **3D background on phones**: already 3,600 points at about 30 fps with a capped pixel ratio. Not changed.
 - **Chat button on phones** can still sit over a hero chip at some scroll positions (it is a fixed button).
-- **No video.** A Flow video costs credits and adds weight for little gain here.
 
 ## Files
 `scripts/build_pages.py` (ROUTES, VIS, REAL_WORK, `_bw_item`, BRAND_BAND, HOME_SECTIONS, `home_rest`, FOUNDING_INNER, `svc_page`, contact, founding, `_csp_short`, `_headers`), `js/brand-work.js` (new), `js/forms.js`, `js/boot-tail.js`, `js/main.js`, `js/pages.js`, `css/studio.css` (v56 block, one `@font-face`), `assets/visuals/*` (18), `assets/work/*` (12), `assets/fonts/inter-tight-latin-wght-normal.woff2`, every generated page.

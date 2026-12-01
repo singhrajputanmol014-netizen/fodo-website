@@ -36,7 +36,13 @@ ok(/querySelectorAll\("\[data-founding-count\]"\)\.forEach\(x=>\{x\.hidden=!\(C\
 /* visuals */
 const vis = ["paid-media", "seo", "content", "social", "brand", "automation", "web-cro", "tech-commerce", "standout"];
 ok(vis.every((v) => [560, 960].every((w) => fs.existsSync(path.join(ROOT, `assets/visuals/${v}-${w}.webp`)))), "nine illustrations, two sizes each");
-ok((home.match(/class="vis"/g) || []).length === 7 && [...home.matchAll(/<img class="vis"[^>]*>/g)].every((m) => /width="1152" height="864"/.test(m[0]) && /alt="Illustration: /.test(m[0]) && /loading="lazy"/.test(m[0])), "home: six pillar cards + one section image, each with size, alt and lazy loading");
+ok((home.match(/class="vis"/g) || []).length === 8 && [...home.matchAll(/<img class="vis"[^>]*>/g)].every((m) => /width="1152" height="864"/.test(m[0]) && /alt="Illustration: /.test(m[0]) && /loading="lazy"/.test(m[0])), "home: six pillar cards + two section images, each with size, alt and lazy loading");
+/* v56.1: more Flow illustrations + one muted video loop */
+ok(["ecommerce", "healthcare", "local-business", "personal-brands", "real-estate", "saas", "startups", "growth-lab", "founding", "pro", "growth-system"].every((v) => [560, 960].every((w) => fs.existsSync(path.join(ROOT, `assets/visuals/${v}-${w}.webp`)))), "eleven more illustrations, two sizes each");
+ok(["industries/saas", "industries/healthcare", "growth-lab", "founding-programme", "become-a-pro"].every((p) => /<figure class="vis-banner reveal"><img class="vis"[^>]*loading="lazy"/.test(R(p + "/index.html"))), "industry, Growth Lab, founding and Pro pages carry a banner illustration");
+ok(/<figure class="af-fig reveal vis-video" data-video="assets\/video\/standout-800"><img class="vis"/.test(home) && !/<video/.test(home) && /js\/vis-video\.js\?v=\d+" defer/.test(home), "home: the standout figure is an image in the HTML; the video is attached by script only");
+ok(fs.statSync(path.join(ROOT, "assets/video/standout-800.mp4")).size < 700000 && fs.statSync(path.join(ROOT, "assets/video/standout-800.webm")).size < 700000, "both video files stay under 700 KB");
+ok(/prefers-reduced-motion: reduce/.test(R("js/vis-video.js")) && /min-width: 1024px/.test(R("js/vis-video.js")) && /saveData/.test(R("js/vis-video.js")) && /v\.muted = true/.test(R("js/vis-video.js")), "the loop plays only on wide screens, muted, never with reduced motion or Save-Data");
 ok(/class="svx"/.test(svc) && /class="svx-side"/.test(svc) && /assets\/visuals\/seo-560\.webp/.test(svc) && /At a glance/.test(svc), "service page: article + side column with the pillar illustration");
 ok(!fs.existsSync(path.join(ROOT, "assets/og")) && /og:image" content="https:\/\/www\.fodo\.co\.in\/assets\/og-fodo\.jpg"/.test(home) && /og-fodo\.jpg/.test(svc), "share image is the one FODO image everywhere (per-page cards were rejected)");
 
@@ -71,6 +77,8 @@ if (chromium) { const b = await chromium.launch();
     ok(r1[0] === "bw-gausuch" && r1[1] === "bw-anteair" && await p.evaluate(() => !document.getElementById("brand-work").open), `[${w}px] a logo click opens that brand only; the marquee copy works too; Esc closes`);
     ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) === 0 && !errs.length, `[${w}px] home: no sideways scroll, no script errors`);
     ok(await p.evaluate(() => document.querySelector("[data-founding-count]").hidden), `[${w}px] no '10 of 10 slots open' while nobody has joined`);
+    await p.locator(".vis-video").scrollIntoViewIfNeeded(); await p.waitForTimeout(2500);
+    ok(await p.evaluate((wide) => { const f = document.querySelector(".vis-video"), v = f.querySelector("video"); return wide ? !!v && f.classList.contains("playing") && v.muted && !v.paused : !v; }, w === 1440), `[${w}px] ${w === 1440 ? "the standout loop plays muted on desktop" : "no video element is created on a phone"}`);
     await p.waitForTimeout(7000); ok(!loaded.some((u) => /\/js\/bot[^/]*\.js/.test(u) && !/bot-ph/.test(u)) && await p.evaluate(() => !!document.querySelector(".bot-fab")), `[${w}px] 8 s on the page: the Ask FODO button is there, the chatbot files are not downloaded`);
     await p.goto(BASE + "/contact/", { waitUntil: "load" }); await p.waitForSelector("#disc.quick");
     ok(await p.evaluate(() => document.querySelectorAll("#disc .step").length === 1 && !!document.querySelector('#disc [name="message"]') && document.documentElement.scrollWidth - innerWidth === 0), `[${w}px] contact: one-step form, fits the screen`);

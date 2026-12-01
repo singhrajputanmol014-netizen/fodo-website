@@ -1911,3 +1911,16 @@ html body .bot-panel header .bot-av-logo::after,html body .bot-panel header .bot
 .mt-li:hover,.mt-li:focus-visible{background:var(--signal);color:#fff}
 /* v55.45 inner-page headlines use the full row, so a three-line headline becomes two balanced lines on desktop */
 @media (min-width:901px){.hero-art h1,.hero-art.long h1{max-width:min(100%,1240px)!important;text-wrap:balance}}
+/* v55.46 desktop header: the FODO wordmark sits outside the pill, at the far left of the page; the pill starts after it */
+@media(min-width:1024px){
+  .header{--wm:140px;--hl:max(calc(var(--gap) + var(--wm)),calc((100vw - var(--max)) / 2));width:min(calc(100% - var(--gap) - var(--hl)),var(--max))!important;margin-left:var(--hl)!important;margin-right:auto!important;overflow:visible!important}
+  .header>.container{padding-left:12px!important}
+  .header .wordmark{position:absolute;left:calc(var(--gap) - var(--hl));top:50%;transform:translateY(-50%);z-index:2}
+  .header .nav{margin-left:0!important}
+}
+@media(min-width:1024px){.header .nav{margin-right:auto!important}}
+/* small laptops: the last two links live in the menu button (and "Let's talk"), so the row never overlaps the search button */
+@media(min-width:1024px) and (max-width:1199px){.header .nav>a[href*="insights/"],.header .nav>a[href*="contact/"]{display:none}}
+@media(min-width:1200px) and (max-width:1399px){.header .container.has-acct .nav>a[href*="insights/"],.header .container.has-acct .nav>a[href*="contact/"]{display:none}}
+/* the tagline sits centred under the FODO wordmark */
+.header .wordmark{display:inline-flex;flex-direction:column;align-items:center;text-align:center}

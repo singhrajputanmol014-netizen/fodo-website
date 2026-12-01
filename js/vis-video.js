@@ -1,19 +1,23 @@
-/* FODO (v56.1): an illustration that also exists as a short muted video loop (assets/video/<name>-800.webm / .mp4).
-   The <img> is always in the page (poster, phone version, no-JS version). On wide screens with motion allowed and no Save-Data,
-   the clip is attached when the figure comes into view and plays muted; it pauses off screen. Nothing is downloaded otherwise. */
+/* FODO (v56.1, v56.2): illustrations that also exist as short muted Flow video loops (assets/video/<name>-<size>.mp4).
+   The <img> is always in the page (it is the clip's first frame, the phone version and the no-JS version). On wide screens with
+   motion allowed and no Save-Data, the clip is attached when the element comes into view and plays muted; it pauses off screen.
+   Nothing is downloaded otherwise. A clip that fails to load is removed and the image stays. */
 (function () {
-  var figs = document.querySelectorAll(".vis-video[data-video]"); if (!figs.length) return;
+  var els = document.querySelectorAll(".vis-video[data-video]"); if (!els.length) return;
   var c = navigator.connection || {};
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || !matchMedia("(min-width: 1024px)").matches || c.saveData || /2g/.test(c.effectiveType || "")) return;
-  function attach(fig) {
-    if (fig.dataset.done) return; fig.dataset.done = "1";
-    var img = fig.querySelector("img"), base = fig.getAttribute("data-video"), v = document.createElement("video");
-    v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.preload = "auto"; v.poster = img.currentSrc || img.src; v.className = "vis"; v.width = 1152; v.height = 864; v.setAttribute("aria-label", img.alt);
-    [["webm", "video/webm"], ["mp4", "video/mp4"]].forEach(function (p) { var s = document.createElement("source"); s.src = base + "." + p[0]; s.type = p[1]; v.appendChild(s); });
-    v.addEventListener("canplay", function () { fig.classList.add("playing"); v.play().catch(function () {}); }, { once: true });
-    v.addEventListener("error", function () { v.remove(); fig.classList.remove("playing"); }, true);
-    fig.appendChild(v);
+  function attach(el) {
+    if (el.dataset.done) return; el.dataset.done = "1";
+    var img = el.querySelector("img"), v = document.createElement("video");
+    v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.preload = "auto"; v.className = "vis"; v.setAttribute("aria-hidden", "true"); v.tabIndex = -1;
+    if (img) v.poster = img.currentSrc || img.src;
+    v.addEventListener("canplay", function () { el.classList.add("playing"); v.play().catch(function () {}); }, { once: true });
+    v.addEventListener("error", function () { v.remove(); el.classList.remove("playing"); });
+    v.src = el.getAttribute("data-video");
+    el.appendChild(v);
   }
-  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { var v = e.target.querySelector("video"); if (e.isIntersecting) { attach(e.target); v = e.target.querySelector("video"); if (v && v.paused && e.target.classList.contains("playing")) v.play().catch(function () {}); } else if (v && !v.paused) v.pause(); }); }, { rootMargin: "200px 0px" });
-  figs.forEach(function (f) { io.observe(f); });
+  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { var el = e.target, v = el.querySelector("video");
+    if (e.isIntersecting) { attach(el); v = el.querySelector("video"); if (v && v.paused && el.classList.contains("playing")) v.play().catch(function () {}); }
+    else if (v && !v.paused) v.pause(); }); }, { rootMargin: "200px 0px" });
+  els.forEach(function (el) { io.observe(el); });
 })();

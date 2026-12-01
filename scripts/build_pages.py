@@ -149,7 +149,7 @@ def svc_page(s):
         + f'<h3>FAQs</h3>{faq_html}'
         + f'<h3>Related services</h3><p>{rel}</p>'
         + '<div class="btn-row"><a class="btn" data-route="contact" href="#">Start a project</a><a class="btn ghost ci" data-wa href="#">WhatsApp FODO</a></div></article>'
-        + f'<aside class="svx-side" aria-label="{X(s["name"])} at a glance"><figure class="svx-fig">{VIS(PILLAR_VIS.get(s["pillar"], "standout"), 560, "(min-width:1024px) 380px, 92vw", r="../../")}</figure>'
+        + f'<aside class="svx-side" aria-label="{X(s["name"])} at a glance">{VV(PILLAR_VIS.get(s["pillar"], "standout"), 560, "(min-width:1024px) 380px, 92vw", r="../../", vsize=560, tag="figure", cls="svx-fig")}'
         + f'<div class="panel svx-card"><p class="eyebrow">At a glance</p><h3>You get</h3>{ul(s["deliv"][:4])}<h3>We track</h3>{ul(s["track"][:3])}'
         + '<a class="btn" data-route="contact" href="#">Start a project</a><a class="btn ghost" data-route="audit" href="#">Book a Free Growth Audit</a><p class="muted svx-note">Ad spend stays in your accounts. No lock-in.</p></div></aside></div></div></section>')
     from seo_config import provider_ref; biz = provider_ref()
@@ -227,12 +227,16 @@ VIS_ALT = {"paid-media": "a beam of violet light hitting the centre of a glass t
     "real-estate": "a glass key with violet-lit teeth and a small glass house", "saas": "three floating glass dashboard panels, one chart lit violet", "startups": "a glass paper plane leaving a violet light trail", "growth-lab": "a dark glass sphere scanned by a sheet of violet light",
     "founding": "two glass blocks joined by a seam of violet light", "pro": "glass creative tools, a camera lens glowing violet", "growth-system": "six glass steps with a thread of violet light climbing them"}
 IND_VIS = {"ecommerce": "ecommerce", "healthcare": "healthcare", "local-business": "local-business", "personal-brands": "personal-brands", "real-estate": "real-estate", "saas": "saas", "startups": "startups"}
+def VV(k, w, sizes, r="", vsize=800, tag="span", cls="vis-wrap"):
+    """v56.2: an illustration that also has a Flow video loop (assets/video/<k>-<vsize>.mp4). The <img> is the HTML; js/vis-video.js
+    adds the muted loop on wide screens only. The image is the clip's own first frame, so nothing jumps when the clip starts."""
+    return f'<{tag} class="{cls} vis-video" data-video="{r}assets/video/{k}-{vsize}.mp4">{VIS(k, w, sizes, r=r)}</{tag}>'
 def BANNER(k, r=""):
-    """v56.1: a wide illustration at the top of a page's main section (4:3 source shown 2:1 wide, lazy, sized)."""
-    return f'<figure class="vis-banner reveal">{VIS(k, 960, "(min-width:1024px) 1040px, 96vw", r=r)}</figure>'
+    """v56.1: a wide illustration at the top of a page's main section (4:3 source shown 2:1 wide, lazy, sized); v56.2: with its loop."""
+    return f'<figure class="vis-banner reveal">{VV(k, 960, "(min-width:1024px) 1040px, 96vw", r=r)}</figure>'
 def VIDEO_VIS(k, r=""):
-    """v56.1: the same illustration as a short muted loop on wide screens (js/vis-video.js swaps the sources in); the image stays the poster and the phone version."""
-    return (f'<figure class="af-fig reveal vis-video" data-video="{r}assets/video/{k}-800">{VIS(k, 960, "(min-width:1024px) 520px, 92vw", r=r)}</figure>')
+    """v56.1: the home "afraid" figure as a muted loop on wide screens."""
+    return VV(k, 960, "(min-width:1024px) 520px, 92vw", r=r, tag="figure", cls="af-fig reveal")
 PILLAR_VIS = {"paid": "paid-media", "seo": "seo", "content": "content", "social": "social", "brand": "brand", "automation": "automation", "web": "web-cro", "tech": "tech-commerce"}
 def VIS(k, w=560, sizes="100vw", r="", cls="vis"):
     return (f'<img class="{cls}" src="{r}assets/visuals/{k}-{w}.webp" srcset="{r}assets/visuals/{k}-560.webp 560w, {r}assets/visuals/{k}-960.webp 960w" sizes="{sizes}" width="1152" height="864" '
@@ -261,7 +265,7 @@ NCR_BLOCK = ('<div class="ncr-block reveal"><h3>Built for ambitious brands, wher
     + "".join(f'<span>{X(r)}</span>' for r in REGIONS)
     + '<a href="locations/">Where we work</a></div></div>')
 SVC_BENTO = ('<div class="grid g3 reveal bento">' + "".join(
-    f'<a class="panel hud spot sv-card" href="services/{sl}/">{VIS(v, 560, "(min-width:1024px) 360px, (min-width:640px) 46vw, 92vw")}<h3>{n}</h3><p class="muted" style="font-size:14px;margin:0">{d}</p><span class="panel-line"></span></a>'
+    f'<a class="panel hud spot sv-card" href="services/{sl}/">{VV(v, 560, "(min-width:1024px) 360px, (min-width:640px) 46vw, 92vw", vsize=560)}<h3>{n}</h3><p class="muted" style="font-size:14px;margin:0">{d}</p><span class="panel-line"></span></a>'
     for sl, n, d, v in [("paid-advertising", "Paid Media", "Buy attention and turn it into results you can count.", "paid-media"), ("seo", "SEO", "Be found before you are needed.", "seo"), ("content-marketing", "Content", "Earn attention with material that keeps working.", "content"), ("social-media", "Social", "Show up with purpose and consistency.", "social"), ("brand-strategy", "Brand", "Know who you are before they ask.", "brand"), ("marketing-automation", "Automation", "Follow up while you sleep.", "automation")])
     + '</div>')
 # ---- v51.2 brand band: brands the FODO team has worked with (marketing, websites, apps, HRMS and more).
@@ -332,7 +336,7 @@ pages["home"] = ("home", "/", "FODO: Digital Growth Agency for Ambitious Brands 
 <p class="hero-q">Sound familiar? <span class="rotator" data-rotate="Competitors getting found first.|Paying for ads that don't convert.|Posting with no results.|Not knowing what is working."></span></p></div>
 <nav class="hero-pills" aria-label="Services">{HERO_PILLS}</nav></div></section>
 {HOME_SECTIONS}{home_rest(A, LAB_CARDS, NUM_INNER, FOUNDER_INNER, FOUNDING_INNER, SCORE_INNER)}""",
- 0, '<script type="application/ld+json">'+json.dumps({"@context":"https://schema.org","@type":"ProfessionalService","name":"FODO: Fear Of Digitally Out ?","url":SITE,"email":"anmol@fodo.co.in","telephone":"+917827007676","address":{"@type":"PostalAddress","streetAddress":"65 M Block, New Roshanpura, Najafgarh","addressLocality":"New Delhi","postalCode":"110043","addressCountry":"IN"},"founder":[{"@type":"Person","name":"Anmol Singh"},{"@type":"Person","name":"Rohit Saini"}],"logo":SITE+"/apple-touch-icon.png","image":SITE+"/assets/og-fodo.jpg","areaServed":["Worldwide","India","United Arab Emirates","United Kingdom","United States"],"knowsAbout":["Digital marketing","SEO","Meta Ads","Google Ads","Social media marketing","Branding","Web design"],"sameAs":["https://www.instagram.com/fodo.co.in/","https://x.com/fodo_media","https://www.linkedin.com/company/fodo_co_in/","https://www.facebook.com/profile.php?id=61576317054529","https://www.linkedin.com/in/anmol-singh-43720724a"]})+'</script>', ("brand-work", "vis-video"))
+ 0, '<script type="application/ld+json">'+json.dumps({"@context":"https://schema.org","@type":"ProfessionalService","name":"FODO: Fear Of Digitally Out ?","url":SITE,"email":"anmol@fodo.co.in","telephone":"+917827007676","address":{"@type":"PostalAddress","streetAddress":"65 M Block, New Roshanpura, Najafgarh","addressLocality":"New Delhi","postalCode":"110043","addressCountry":"IN"},"founder":[{"@type":"Person","name":"Anmol Singh"},{"@type":"Person","name":"Rohit Saini"}],"logo":SITE+"/apple-touch-icon.png","image":SITE+"/assets/og-fodo.jpg","areaServed":["Worldwide","India","United Arab Emirates","United Kingdom","United States"],"knowsAbout":["Digital marketing","SEO","Meta Ads","Google Ads","Social media marketing","Branding","Web design"],"sameAs":["https://www.instagram.com/fodo.co.in/","https://x.com/fodo_media","https://www.linkedin.com/company/fodo_co_in/","https://www.facebook.com/profile.php?id=61576317054529","https://www.linkedin.com/in/anmol-singh-43720724a"]})+'</script>', ("brand-work",))
 
 # ---- ABOUT (+founder +growth system) ----
 pages["about"] = ("about", "/about/", "About FODO & Team: FODO", "Why FODO exists, how the six-stage Growth System keeps work accountable, and the team behind it.",

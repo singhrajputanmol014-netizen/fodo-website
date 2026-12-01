@@ -63,3 +63,13 @@ Two columns on wide screens: the article, and a sticky side column with the pill
 
 ## Only the owner can provide
 GA4 ID and Meta Pixel ID (Admin ▸ Website settings), approved client reviews, written permission for result numbers, live link + screenshot approval for the five brands without details, real logo files for Plann4U and Ante Air Logistics, Google Business Profile / Clutch / GoodFirms listings, a "starts from" price, and Cloudflare ▸ Caching ▸ Browser Cache TTL set to "Respect existing headers".
+
+
+## v56.2 (2 December 2026): a video loop for every illustration
+
+- 19 new Flow clips (Omni 1.2 Flash, 720p, 8 s, one take each, 456 credits on the as0477274 account), one per illustration key: paid-media, seo, content, social, brand, automation, web-cro, tech-commerce, ecommerce, healthcare, local-business, personal-brands, real-estate, saas, startups, growth-lab, founding, pro, growth-system.
+- Each clip is cropped to 960x720 at x=110 (Flow's sparkle and "AI" marks sit at x >= 1088, so they are cut off), played forward then backward (16 s seamless loop) and encoded twice: `assets/video/<k>-800.mp4` (under 700 KB) and `<k>-560.mp4` (under 340 KB). In two clips (saas, social) the model had copied the sparkle into the scene; it was painted out frame by frame and checked by eye.
+- `assets/visuals/<k>-960.webp` / `-560.webp` are now the clip's first frame, so nothing jumps when the video starts.
+- `VV()` in build_pages.py: home pillar cards (560), home Growth System banner (800), service sidebars (560), industry / Growth Lab / founding / Pro banners (800), standout figure (800). The image stays in the HTML; `js/vis-video.js` (loaded by `js/boot-tail.js` only at 1024 px and wider) adds a muted inline loop when the figure scrolls into view and pauses it off screen. Phones, `prefers-reduced-motion` and data saver get the image only.
+- Pages reference mp4 only; `assets/video/standout-800.webm` is no longer used (the file stays in the repo, harmless).
+- Tests: `tests/v56-site.test.mjs` 58 checks; v5-pages 668, v9-seo 137, v508-csp, v35 34, `scripts/check.mjs` all pass. Playwright: 1440 px home 8/8 loops playing, phone 0 videos, no horizontal overflow.

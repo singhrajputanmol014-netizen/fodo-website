@@ -2007,3 +2007,12 @@ dialog.bw[open]{animation:bwIn .22s ease}
 .vis-video video.vis{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
 .vis-video.playing video.vis{opacity:1}
 .vis-video.playing img.vis{visibility:hidden}
+/* v56.2: every illustration with a loop sits in a wrapper the video can cover exactly */
+.vis-wrap{display:block;position:relative;overflow:hidden;border-radius:var(--r)}
+.sv-card .vis-wrap{margin-bottom:16px}
+.sv-card .vis-wrap img.vis{margin-bottom:0}
+.sv-card .vis-wrap video.vis{border-radius:0}
+.vis-banner .vis-wrap{border-radius:var(--r-lg);border:1px solid var(--line)}
+.vis-banner .vis-wrap img.vis{border:0;border-radius:0}
+.vis-banner video.vis{object-position:center 60%}
+.svx-fig.vis-video,.af-fig.vis-video{overflow:hidden;border-radius:var(--r-lg)}

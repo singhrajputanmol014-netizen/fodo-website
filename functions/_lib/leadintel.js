@@ -101,7 +101,8 @@ export async function ldb(env) {
   return d;
 }
 async function usage(d, api, ok) { try { await run(d, "INSERT INTO li_usage (day, api, calls, errors) VALUES (?1,?2,1,?3) ON CONFLICT(day, api) DO UPDATE SET calls=calls+1, errors=errors+?3", nowIso().slice(0, 10), api, ok ? 0 : 1); } catch (e) {} }
-async function act(d, kind, bid, detail, by) { try { await run(d, "INSERT INTO li_activity (kind, business_id, detail, by_email, at) VALUES (?1,?2,?3,?4,?5)", kind, bid || null, clip(detail, 600), clip(by, 254), nowIso()); } catch (e) {} }
+async function act(d, kind, bid, detail, by) { try { await run(d, "UPDATE li_kv SET v=NULL, exp=1 WHERE exp>1 AND (k LIKE 'li:c:%' OR k LIKE 'li:calln:%')"); } catch (e) {}   /* v55.49 a change to the leads drops the cached counts */
+  try { await run(d, "INSERT INTO li_activity (kind, business_id, detail, by_email, at) VALUES (?1,?2,?3,?4,?5)", kind, bid || null, clip(detail, 600), clip(by, 254), nowIso()); } catch (e) {} }
 
 /* ---------------- keys for de-duplication ---------------- */
 export const domainOf = (u) => { try { const h = new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.toLowerCase(); return regDomain(h); } catch (e) { return ""; } };
@@ -532,7 +533,17 @@ export async function lead(env, id) {
     sources: await all(d, "SELECT url, kind, http, at FROM li_sources WHERE business_id=?1", b.id), opted_out: unsub,
     inbox: await all(d, "SELECT channel, from_addr, subject, text, at, source, by_email FROM li_replies WHERE business_id=?1 ORDER BY at DESC LIMIT 20", b.id).catch(() => []) };
 }
-const SORTS = { score: "COALESCE(score,-1) DESC", newest: "created_at DESC", name: "name COLLATE NOCASE", updated: "updated_at DESC", reviews: "COALESCE(reviews,-1) DESC" };
+/* v55.49 score and newest walk an index (archived, score) / (archived, created_at) and stop after one page; a ", id" tie-break or COALESCE() made SQLite sort every lead on each click */
+const SORTS = { score: "score DESC", newest: "created_at DESC", name: "name COLLATE NOCASE, id", updated: "updated_at DESC, id", reviews: "COALESCE(reviews,-1) DESC, id" };
+/* v55.49 small results that cost a full pass over the leads (counts, dashboard, database cards) are kept for a few minutes */
+async function cached(env, key, ttl, fn) { const k = "li:c:" + key; try { const c = await kget(env, k); if (c) return JSON.parse(c); } catch (e) {} const v = await fn(); try { await kput(env, k, JSON.stringify(v), ttl); } catch (e) {} return v; }
+async function uncache(env) { try { const d = await ldb(env); await run(d, "UPDATE li_kv SET v=NULL, exp=1 WHERE k LIKE 'li:c:%' OR k LIKE 'li:calln:%'"); } catch (e) {} }
+/* v55.49 the free D1 plan allows 100,000 row writes a day for the whole site; a big import is the one thing that can use them all and stop every page, so imports count what they write and stop early */
+const WRITE_DAY = () => "li:w:" + nowIso().slice(0, 10);
+export const writeCap = (env) => Math.max(1000, parseInt(env.LI_WRITE_CAP, 10) || 70000);
+export async function writesToday(env) { return +(await kget(env, WRITE_DAY())) || 0; }
+async function addWrites(env, n) { if (n > 0) { try { await kput(env, WRITE_DAY(), String((await writesToday(env)) + Math.round(n)), 172800); } catch (e) {} } }
+const wrote = (r) => { const m = (r && r.meta) || {}; return m.rows_written != null ? +m.rows_written : +m.changes || 0; };
 export async function list(env, q) {
   const d = await ldb(env); q = q || {}; const w = [], a = [];
   try { await syncSent(env, d); } catch (e) {}
@@ -555,15 +566,17 @@ export async function list(env, q) {
   let stageCounts = null;
   if ((q.stage === "open" || q.stage === "contacted") && !q.status) {
     const bw = w.length ? " WHERE " + w.join(" AND ") : "";
-    const c = (await one(d, "SELECT COUNT(*) AS n, SUM(CASE WHEN status IN ('new','not_contacted') THEN 1 ELSE 0 END) AS o FROM li_businesses" + bw, ...a)) || {};
-    stageCounts = { open: c.o || 0, contacted: (c.n || 0) - (c.o || 0) };
-    if (q.stage === "contacted") stageCounts.opened = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + bw + (bw ? " AND " : " WHERE ") + "status NOT IN ('new','not_contacted') AND " + OPENED_SQL, ...a)) || {}).n || 0;
-    w.push(q.stage === "open" ? "status IN ('new','not_contacted')" : "status NOT IN ('new','not_contacted')");
+    const count = async () => { const c = (await one(d, "SELECT COUNT(*) AS n, SUM(CASE WHEN status IN ('new','not_contacted') THEN 1 ELSE 0 END) AS o FROM li_businesses" + bw, ...a)) || {}; const sc = { open: c.o || 0, contacted: (c.n || 0) - (c.o || 0) };
+      if (q.stage === "contacted") sc.opened = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + bw + (bw ? " AND " : " WHERE ") + "status NOT IN ('new','not_contacted') AND " + OPENED_SQL, ...a)) || {}).n || 0; return sc; };
+    stageCounts = q.q ? await count() : await cached(env, "st:" + q.stage + ":" + JSON.stringify([w, a]), 120, count);
+    w.push(q.stage === "open" ? "status IN ('new','not_contacted')" : "status IN (" + ST.filter((x) => x !== "new" && x !== "not_contacted").map((x) => "'" + x + "'").join(",") + ")");   /* v55.49 a named list lets the status index find only the contacted leads */
   }
   if (q.seen === "1") w.push(OPENED_SQL); if (q.seen === "0") w.push("NOT " + OPENED_SQL);   /* v55.40 opened / not opened */
   const where = w.length ? " WHERE " + w.join(" AND ") : "", lim = Math.max(1, Math.min(1000, +q.limit || 200)), page = Math.max(1, Math.min(100000, parseInt(q.page, 10) || 1));
-  const rows = await all(d, "SELECT id,name,industry,sub_industry,category,locality,city,website,phone,email,whatsapp,owner_name,owner_role,owner_conf,score,priority,status,source,source_ref,email_check,email_reason,rating,reviews,researched_at,created_at,updated_at,archived FROM li_businesses" + where + " ORDER BY " + (SORTS[q.sort] || SORTS.score) + ", id LIMIT " + lim + " OFFSET " + (page - 1) * lim, ...a);
-  const total = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + where, ...a)) || {}).n || 0;
+  const walk = !q.sort || q.sort === "score" || q.sort === "newest";   /* "+status" keeps SQLite on the index that is already in page order */
+  const rows = await all(d, "SELECT id,name,industry,sub_industry,category,locality,city,website,phone,email,whatsapp,owner_name,owner_role,owner_conf,score,priority,status,source,source_ref,email_check,email_reason,rating,reviews,researched_at,created_at,updated_at,archived FROM li_businesses" + (walk ? where.replace(/ status( IN \(| NOT IN \(|=\?)/g, " +status$1") : where) + " ORDER BY " + (SORTS[q.sort] || SORTS.score) + " LIMIT " + lim + " OFFSET " + (page - 1) * lim, ...a);
+  const tot = async () => ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + where, ...a)) || {}).n || 0;
+  const total = q.q ? await tot() : await cached(env, "n:" + JSON.stringify([w, a]), 120, tot);
   const S = await sentMap(d, rows.map((r) => r.email)); rows.forEach((r) => { const m = r.email && S[String(r.email).toLowerCase()]; if (m) { if (m.at) { r.sent_at = m.at; r.sent_via = m.via; } if (m.seen_at) { r.seen_at = m.seen_at; r.seen_last = m.seen_last; r.opens = m.opens; } else if (m.seen_bot) r.seen_bot = true; } });
   const miss = rows.filter((r) => !r.sent_at && r.status === "email_sent").map((r) => r.id);
   if (miss.length) { try { const H = {}; ((await d.prepare("SELECT business_id AS b, MAX(at) AS at FROM li_outreach WHERE to_status='email_sent' AND business_id IN (SELECT value FROM json_each(?1)) GROUP BY business_id").bind(JSON.stringify(miss)).all()).results || []).forEach((h) => { H[h.b] = h.at; }); rows.forEach((r) => { if (!r.sent_at && H[r.id]) { r.sent_at = H[r.id]; r.sent_via = "Lead page"; } }); } catch (e) {} }
@@ -600,6 +613,7 @@ export async function syncSent(env, d, force) {
   for (const src of ["SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0", "SELECT lower(email) FROM cm_pitch_rcpt WHERE status='sent'", "SELECT lower(email) FROM camp_recips WHERE status='sent'"]) {
     try { const r = await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?1 WHERE status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND lower(email) IN (" + src + ")").bind(t).run(); n += (r.meta && r.meta.changes) || 0; } catch (e) {}
   }
+  if (n) await uncache(env);
   return n;
 }
 export async function update(env, id, b, by) {
@@ -1113,7 +1127,7 @@ export async function stats(env, q) {
   if (q.from) { a.push(clip(q.from, 10)); w.push("created_at>=?" + a.length); } if (q.to) { a.push(clip(q.to, 10) + "T99"); w.push("created_at<=?" + a.length); }
   const W = " WHERE " + w.join(" AND "), n = async (extra) => ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + W + (extra ? " AND " + extra : ""), ...a)) || {}).n || 0;
   const grp = (col) => all(d, "SELECT COALESCE(NULLIF(" + col + ",''),'Unknown') AS k, COUNT(*) AS n FROM li_businesses" + W + " GROUP BY k ORDER BY n DESC LIMIT 12", ...a);
-  return {
+  return cached(env, "stats:" + a.join("|"), 300, async () => ({
     totals: { discovered: await n(), researched: await n("researched_at IS NOT NULL"), qualified: await n("score>=60"), hot: await n("priority='hot'"), high: await n("priority='high'"),
       founders: await n("owner_conf IN ('verified','partial')"), founders_verified: await n("owner_conf='verified'"),
       verified_contacts: ((await one(d, "SELECT COUNT(DISTINCT c.business_id) AS n FROM li_contacts c JOIN li_businesses b ON b.id=c.business_id" + W.replace(/created_at/g, "b.created_at").replace("archived", "b.archived") + " AND c.kind IN ('email','phone','whatsapp') AND c.status LIKE '%official website%'", ...a)) || {}).n || 0,
@@ -1121,7 +1135,7 @@ export async function stats(env, q) {
     by_industry: await grp("industry"), by_city: await grp("city"), by_source: await grp("source"), by_status: await grp("status"), by_priority: await grp("priority"),
     recent: await all(d, "SELECT id,name,city,score,priority,status,created_at FROM li_businesses" + W + " ORDER BY created_at DESC LIMIT 8", ...a),
     top: await all(d, "SELECT id,name,city,score,priority,status,owner_name,owner_conf FROM li_businesses" + W + " AND score IS NOT NULL ORDER BY score DESC LIMIT 8", ...a),
-  };
+  }));
 }
 /* ---------------- integrations: status, usage, errors, tests ---------------- */
 export async function integrations(env) {
@@ -1214,6 +1228,8 @@ async function jq(d, sql, arr) { return ((await d.prepare(sql).bind(JSON.stringi
 export async function importRows(env, b, by) {
   const d = await ldb(env); b = b || {}; const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 500);
   if (!rows.length) throw err("Nothing to import.");
+  const used = await writesToday(env), cap = writeCap(env);
+  if (used + rows.length * 12 > cap) throw Object.assign(err("Today's free database allowance is nearly used (" + used.toLocaleString("en-IN") + " of " + cap.toLocaleString("en-IN") + " safe row writes). Everything imported so far is saved. Import the rest after 5:30 am India time, when Cloudflare resets the count."), { status: 429, limit: true });
   const status = ST.indexOf(b.status) > -1 ? b.status : "not_contacted", tag = clip(b.tag || "Imported client data", 80), t = nowIso(), off = +b.offset || 0;
   const src = "imported by " + clip(by, 120) + " (" + tag + ")";
   const res = { added: [], updated: [], skipped: [] };
@@ -1260,15 +1276,15 @@ export async function importRows(env, b, by) {
   if (ins.length && status !== "new") st.push(d.prepare("INSERT INTO li_outreach (business_id, from_status, to_status, channel, note, by_email, at) SELECT json_extract(value,'$.id'),'new',?2,'import',?3,?4,?5 FROM json_each(?1)").bind(JSON.stringify(ins.map((x) => ({ id: x.id }))), status, tag, clip(by, 254), t));
   if (contacts.length) st.push(d.prepare("INSERT OR IGNORE INTO li_contacts (business_id, kind, label, value, source_url, status, checked_at) SELECT " + ["b", "k", "l", "v"].map((k) => J(0, k)).join(",") + ",'',?2,?3 FROM json_each(?1)").bind(JSON.stringify(contacts), clip(src, 80), t));
   if (people.length) st.push(d.prepare("INSERT OR IGNORE INTO li_people (business_id, name, role, profile_url, confidence, source_url, evidence, found_at) SELECT " + J(0, "b") + "," + J(0, "n") + "," + J(0, "r") + ",'','provided','',?2,?3 FROM json_each(?1)").bind(JSON.stringify(people), "From your own client data (" + tag + ")", t));
-  if (st.length) await d.batch(st);
+  if (st.length) { const R = await d.batch(st); let n = 0; (R || []).forEach((x) => { n += wrote(x); }); await addWrites(env, n || (ins.length * 16 + upd.length * 6 + contacts.length * 4 + people.length * 2)); await uncache(env); }
   if (res.added.length || res.updated.length) await act(d, "import", null, tag + ": " + res.added.length + " added, " + res.updated.length + " updated, " + res.skipped.length + " skipped", by);
   return res;
 }
 /* the imported client databases, one card each */
 export async function imports(env) {
   const d = await ldb(env);
-  const r = (await d.prepare("SELECT source_ref AS list, COUNT(*) AS total, SUM(CASE WHEN COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS emails, SUM(CASE WHEN COALESCE(phone_key,'')<>'' OR COALESCE(whatsapp,'')<>'' THEN 1 ELSE 0 END) AS phones, SUM(CASE WHEN status NOT IN ('new','not_contacted') THEN 1 ELSE 0 END) AS contacted, SUM(CASE WHEN email_check='ok' THEN 1 ELSE 0 END) AS valid, SUM(CASE WHEN email_check='risky' THEN 1 ELSE 0 END) AS risky, SUM(CASE WHEN email_check IN ('invalid','test','blocked') THEN 1 ELSE 0 END) AS bad, SUM(CASE WHEN email_check IS NULL AND COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS unchecked, MIN(created_at) AS first, MAX(updated_at) AS last FROM li_businesses WHERE source='import' AND archived=0 GROUP BY source_ref ORDER BY MAX(created_at) DESC LIMIT 200").all()).results || [];
-  return { lists: r };
+  const r = await cached(env, "imports", 300, async () => (await d.prepare("SELECT source_ref AS list, COUNT(*) AS total, SUM(CASE WHEN COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS emails, SUM(CASE WHEN COALESCE(phone_key,'')<>'' OR COALESCE(whatsapp,'')<>'' THEN 1 ELSE 0 END) AS phones, SUM(CASE WHEN status NOT IN ('new','not_contacted') THEN 1 ELSE 0 END) AS contacted, SUM(CASE WHEN email_check='ok' THEN 1 ELSE 0 END) AS valid, SUM(CASE WHEN email_check='risky' THEN 1 ELSE 0 END) AS risky, SUM(CASE WHEN email_check IN ('invalid','test','blocked') THEN 1 ELSE 0 END) AS bad, SUM(CASE WHEN email_check IS NULL AND COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS unchecked, MIN(created_at) AS first, MAX(updated_at) AS last FROM li_businesses WHERE source='import' AND archived=0 GROUP BY source_ref ORDER BY MAX(created_at) DESC LIMIT 200").all()).results || []);
+  return { lists: r, writes: { used: await writesToday(env), cap: writeCap(env) } };
 }
 
 /* ---------------- v55.31 email list cleaning ----------------
@@ -1334,7 +1350,7 @@ export async function emailCheck(env, b, by) {
       v = mx[dom] === false ? ["invalid", "The domain " + dom + " has no mail server"] : mx[dom] === null ? ["risky", "Mail server could not be checked"] : ["ok", ""]; }
     cnt[v[0]]++; out.push({ id: r.id, c: v[0], r: v[1] });
   });
-  if (out.length) await d.prepare("UPDATE li_businesses SET email_check=j.c, email_reason=NULLIF(j.r,'') FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.c') AS c, json_extract(value,'$.r') AS r FROM json_each(?1)) AS j WHERE li_businesses.id=j.id").bind(JSON.stringify(out)).run();
+  if (out.length) await d.prepare("UPDATE li_businesses SET email_check=j.c, email_reason=NULLIF(j.r,'') FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.c') AS c, json_extract(value,'$.r') AS r FROM json_each(?1)) AS j WHERE li_businesses.id=j.id").bind(JSON.stringify(out)).run().then((r) => addWrites(env, wrote(r) || out.length * 3));
   const left = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE " + where.join(" AND "), ...a)) || {}).n || 0, done = left === 0;
   if (done && out.length) await act(d, "email_check", null, (b.list || b.source || "all") + " emails checked", by);
   return { checked: out.length, counts: cnt, left, done };

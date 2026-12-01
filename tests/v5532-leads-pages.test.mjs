@@ -95,6 +95,7 @@ X("INSERT INTO li_outreach (business_id,from_status,to_status,channel,at) VALUES
 const ps = (await LP("leads?status=email_sent&limit=50")).j.leads.find((l) => l.id === "LI-PAGE1");
 ok(ps && ps.sent_at === "2026-11-26T08:00:00Z" && ps.sent_via === "Lead page", "emails sent from the lead page show Sent with their date");
 /* v55.34 Leads & clients = still to contact; Sent leads = already emailed or messaged */
+X("DELETE FROM li_kv WHERE k LIKE 'li:c:%'");   /* v55.49 counts are kept for 2 minutes; the rows above were written straight into the table, past the code that drops them */
 const op = (await LP("leads?stage=open&limit=500")).j, ct = (await LP("leads?stage=contacted&limit=500")).j;
 ok(op.leads.every((l) => ["new", "not_contacted"].includes(l.status)) && ct.leads.every((l) => !["new", "not_contacted"].includes(l.status)), "open stage hides contacted leads, contacted stage shows only them");
 ok(op.stages.open === op.total && op.stages.contacted === ct.total && ct.total >= 3 && op.total + ct.total === (await LP("leads?limit=1")).j.total, "both counts come back and add up to every lead");

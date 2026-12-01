@@ -842,12 +842,13 @@
     api("li/imports").then(function (j) {
       if (!j.ok) return fail(j);
       var n = function (v) { return Number(v || 0).toLocaleString("en-IN"); };
-      $("#li-dbl").innerHTML = !j.lists.length ? '<div class="panel ad-card"><h2>No client databases yet</h2><p class="muted">Import an Excel or CSV file of your clients. Each import gets its own card here.</p></div>' :
+      var W = j.writes, wm = W ? '<p class="muted ad-li-wm">Imports today: <b>' + n(W.used) + "</b> of " + n(W.cap) + " safe database row writes used" + (W.used >= W.cap * 0.8 ? ' <span class="ad-st mid">nearly full</span>' : "") + ". The count resets at 5:30 am India time. A large sheet is best imported across two days.</p>" : "";
+      $("#li-dbl").innerHTML = wm + (!j.lists.length ? '<div class="panel ad-card"><h2>No client databases yet</h2><p class="muted">Import an Excel or CSV file of your clients. Each import gets its own card here.</p></div>' :
         '<div class="ad-li-dbs">' + j.lists.map(function (x, i) {
           return '<div class="panel ad-card ad-li-db"><h2>' + esc(x.list || "Imported client data") + '</h2><p class="muted">Imported ' + esc(date(x.first)) + '</p><div class="ad-li-dbn"><span><b>' + n(x.total) + '</b> clients</span><span><b>' + n(x.emails) + '</b> with email</span><span><b>' + n(x.phones) + '</b> with phone</span><span><b>' + n(x.contacted) + '</b> contacted</span></div>' +
             '<p class="ad-li-dbq"><span class="ad-st ok">' + n(x.valid) + ' valid</span> <span class="ad-st mid">' + n(x.risky) + ' risky</span> <span class="ad-st bad">' + n(x.bad) + ' spam / invalid</span>' + (+x.unchecked ? ' <span class="ad-st">' + n(x.unchecked) + " not checked</span>" : "") + "</p>" +
             '<div class="ad-acts"><button type="button" class="btn sm" data-db="' + i + '">Open database</button><button type="button" class="btn sm ghost" data-ck="' + i + '">' + (+x.unchecked ? "Check emails" : "Check again") + '</button>' + (+x.bad ? '<button type="button" class="btn sm ghost" data-bad="' + i + '">Show spam / invalid</button>' : "") + '</div><p class="muted ad-li-ckp" id="li-ckp-' + i + '"></p></div>';
-        }).join("") + "</div>";
+        }).join("") + "</div>");
       document.querySelectorAll("#li-dbl [data-db]").forEach(function (b) { b.onclick = function () { LQ["li-leads"] = { sort: "newest", source: "import", list: j.lists[+b.dataset.db].list || "" }; location.hash = "#li-leads"; }; });
       document.querySelectorAll("#li-dbl [data-bad]").forEach(function (b) { b.onclick = function () { LQ["li-leads"] = { sort: "name", source: "import", list: j.lists[+b.dataset.bad].list || "", echeck: "bad" }; location.hash = "#li-leads"; }; });
       document.querySelectorAll("#li-dbl [data-ck]").forEach(function (b) { b.onclick = function () { var x = j.lists[+b.dataset.ck]; b.disabled = true; liCheck({ list: x.list || "", recheck: !+x.unchecked }, $("#li-ckp-" + b.dataset.ck), liImports); }; });

@@ -1924,3 +1924,8 @@ html body .bot-panel header .bot-av-logo::after,html body .bot-panel header .bot
 @media(min-width:1200px) and (max-width:1399px){.header .container.has-acct .nav>a[href*="insights/"],.header .container.has-acct .nav>a[href*="contact/"]{display:none}}
 /* the tagline sits centred under the FODO wordmark */
 .header .wordmark{display:inline-flex;flex-direction:column;align-items:center;text-align:center}
+/* v55.47 header pill without the border line: the soft fill alone carries the shape */
+.header{border-color:transparent!important;box-shadow:none!important}
+.header::before{box-shadow:none!important}
+/* the links (Work to Contact) sit in the middle of the space between the wordmark and the action buttons */
+@media(min-width:1024px){.header .nav{margin-left:auto!important;margin-right:auto!important}}

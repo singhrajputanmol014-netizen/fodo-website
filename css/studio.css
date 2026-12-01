@@ -373,11 +373,7 @@ html[data-theme="dark"] .g.g-ink .gt.gt-s{color:#5B606B}
    · one violet spotlight. Light theme = the same system printed on cool paper.
    ===================================================================================== */@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url(../assets/fonts/instrument-serif-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Instrument Serif";font-style:italic;font-weight:400;font-display:swap;src:url(../assets/fonts/instrument-serif-latin-400-italic.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:400;font-display:swap;src:url(../assets/fonts/inter-tight-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:500;font-display:swap;src:url(../assets/fonts/inter-tight-latin-500-normal.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:600;font-display:swap;src:url(../assets/fonts/inter-tight-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:700;font-display:swap;src:url(../assets/fonts/inter-tight-latin-700-normal.woff2) format("woff2")}
-@font-face{font-family:"Inter Tight";font-weight:800 900;font-display:swap;src:url(../assets/fonts/inter-tight-latin-800-normal.woff2) format("woff2")}
+@font-face{font-family:"Inter Tight";font-style:normal;font-weight:100 900;font-display:swap;src:url(../assets/fonts/inter-tight-latin-wght-normal.woff2) format("woff2")}
 /* legacy family names used by older stylesheets resolve to the new faces */@font-face{font-family:"Outfit";font-weight:400 600;font-display:swap;src:url(../assets/fonts/inter-tight-latin-600-normal.woff2) format("woff2")}
 @font-face{font-family:"Outfit";font-weight:700 900;font-display:swap;src:url(../assets/fonts/inter-tight-latin-700-normal.woff2) format("woff2")}
 @font-face{font-family:"Manrope";font-weight:400;font-display:swap;src:url(../assets/fonts/inter-tight-latin-400-normal.woff2) format("woff2")}
@@ -1929,3 +1925,77 @@ html body .bot-panel header .bot-av-logo::after,html body .bot-panel header .bot
 .header::before{box-shadow:none!important}
 /* the links (Work to Contact) sit in the middle of the space between the wordmark and the action buttons */
 @media(min-width:1024px){.header .nav{margin-left:auto!important;margin-right:auto!important}}
+
+/* =====================================================================================
+   v56 (2 December 2026): audit fixes. Real-work showcase, service page side column, pillar illustrations,
+   quick contact form, tighter sections, quieter cookie notice. Tokens only; no new colours.
+   ===================================================================================== */
+main>section:not(.hero){padding-block:clamp(56px,6.5vw,92px)}
+.sec-lead{max-width:60ch;margin:0 auto 28px;text-align:center}
+.sec-note{max-width:70ch;margin:22px auto 0;text-align:center;font-size:14px}
+.sec-cta{justify-content:center;margin-top:28px}
+.rw-shot{display:block;color:inherit;text-decoration:none;background:var(--panel)}
+.rw-bar{display:flex;align-items:center;gap:6px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:11px;color:var(--muted)}
+.rw-bar i{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+.rw-bar b{font-weight:500;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.02em}
+.rw-shot img{display:block;width:100%;height:auto;aspect-ratio:1200/576;object-fit:cover;object-position:top}
+/* illustrations */
+img.vis{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:var(--r);background:var(--panel)}
+.sv-card img.vis{margin-bottom:16px;aspect-ratio:16/10}
+.af-grid{display:grid;gap:32px;align-items:center;text-align:left}
+@media(min-width:1024px){.af-grid{grid-template-columns:1.05fr .95fr;gap:56px}}
+.af-fig{margin:0}
+.af-fig img.vis{border-radius:var(--r-lg);border:1px solid var(--line)}
+/* founders: faces */
+.fd-faces{list-style:none;display:flex;margin:0 0 18px;padding:0}
+.fd-faces li{width:64px;height:64px;border-radius:50%;overflow:hidden;border:2px solid var(--bg);margin-left:-12px;background:var(--panel)}
+.fd-faces li:first-child{margin-left:0}
+.fd-faces img{display:block;width:100%;height:100%;object-fit:cover}
+/* service page: article + sticky side column */
+.svx{display:grid;gap:28px;align-items:start}
+.svx>.detail{min-width:0}
+.svx-side{display:grid;gap:18px;margin-top:20px}
+@media(min-width:1100px){.svx{grid-template-columns:minmax(0,1fr) 340px;gap:36px}.svx-side{position:sticky;top:104px;margin-top:32px}}
+.svx-fig{margin:0}
+.svx-fig img.vis{border-radius:var(--r-lg);border:1px solid var(--line)}
+.svx-card{display:flex;flex-direction:column;gap:10px;padding:22px}
+.svx-card h3{margin:8px 0 0;font-size:15px}
+.svx-card ul{margin:0;padding-left:18px;font-size:14px;color:var(--muted)}
+.svx-card ul li{margin:4px 0}
+.svx-card .btn{justify-content:center;margin-top:6px}
+.svx-note{font-size:12px;margin:4px 0 0;text-align:center}
+@media(max-width:1099px){.svx-fig{display:none}}
+/* founding page status */
+.fc-open{font-size:clamp(26px,3vw,34px);font-weight:700;line-height:1.1;margin:6px 0}
+/* contact: the form box keeps its height while the form script loads (layout shift), and the short form has no progress bar */
+#discovery{min-height:520px}
+#disc.quick .progress,#disc.quick #dcount{display:none}
+#disc.quick textarea{min-height:120px;resize:vertical}
+/* cookie notice: a small card in the corner, not a bar across the hero */
+@media(min-width:760px){.cookie{left:24px;right:auto;bottom:24px;max-width:400px;margin-inline:0;padding:14px 16px;font-size:13px;box-shadow:var(--glass-shadow,0 12px 40px rgba(0,0,0,.25))}.cookie p{flex-basis:100%}}
+.tick-list{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}
+.tick-list li{position:relative;padding-left:24px}
+.tick-list li::before{content:"\2713";position:absolute;left:0;top:0;color:var(--signal);font-family:var(--font-mono)}
+.tick-list .muted{font-size:14px}
+#disc.quick [data-prev]{display:none}
+#disc.quick .steps-nav{justify-content:flex-end}
+/* brand logos open the brand's details: the logo is a button, the details sit in one dialog */
+.bb-btn{all:unset;display:flex;align-items:center;justify-content:center;width:100%;height:100%;cursor:pointer;border-radius:inherit}
+.bb-btn:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+dialog.bw{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);color:var(--text);overflow:auto;box-shadow:0 40px 120px rgba(0,0,0,.55)}
+dialog.bw::backdrop{background:rgba(8,8,12,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+dialog.bw[open]{animation:bwIn .22s ease}
+@keyframes bwIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){dialog.bw[open]{animation:none}}
+.bw-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 14px 20px;border-bottom:1px solid var(--line)}
+.bw-head .eyebrow{margin:0}
+.bw-x{all:unset;cursor:pointer;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:22px;line-height:1;color:var(--text);border:1px solid var(--line)}
+.bw-x:hover{border-color:var(--accent)}.bw-x:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bw-item .rw-shot{border-bottom:1px solid var(--line)}
+.bw-meta{padding:20px 22px 24px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;text-align:left}
+.bw-meta h3{margin:0;font-size:clamp(22px,3vw,28px)}
+.bw-meta p{margin:0}
+.bw-note{font-size:14px;max-width:56ch}
+.bw-meta .btn{margin-top:12px}
+.bw-logo{display:grid;place-items:center;padding:40px 24px;background:#f2f2f4;border-bottom:1px solid var(--line)}
+.bw-logo img{max-height:84px;max-width:260px;width:auto;height:auto}

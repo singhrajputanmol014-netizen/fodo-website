@@ -1,0 +1,61 @@
+# FODO v56: public site audit fixes
+
+2 December 2026. Follows the audit "FODO Website Audit · December 2026".
+
+## What changed
+
+### Home page
+- **One message.** The hero pill said "Taking our first 10 partner brands" a few lines above 11 brand logos. It now reads "Now taking our first retainer partners", and the Founding Programme block explains the difference: the team has built for these brands; FODO as an agency is taking its first retainer partners.
+- **Brands open their work.** The moving logo strip is unchanged. Each logo is now a button: a click opens that brand's details in a dialog (`<dialog id="brand-work">`, `js/brand-work.js`). Six brands (Flyscan, Expocity Travels, Agricul, Gausuch Farms, GPC Group, Asia Dawn Bio Care) show a screenshot of their live site, what the site is, and a "Visit live site" link. The other five (ABRAKH, Khushi Studio, Jeevan Shakti Herbs, Plann4U, Ante Air Logistics) show logo and name only until a screenshot and link are confirmed. No result numbers anywhere.
+- **Illustrations.** Nine abstract images made for FODO in Google Flow (one per service pillar + one for "What are you afraid of?"), in `assets/visuals/` as 560 px and 960 px WebP, lazy-loaded with width, height and alt text. The visible Gemini mark is not on them (Google made it optional in August 2026; the invisible SynthID stays in the pixels).
+- **Shorter.** Removed from the home page: the 30-service marquee and Delhi NCR block (one "All 30 services" button instead), the "Numbers should mean something" block of placeholder numbers, and the three concept-study cards. The founders block shows the three faces.
+- **Founding slots.** "10 / 10 open" only says nobody has joined. The count (`[data-founding-count]`) is hidden while `foundingSlotsTaken` is 0 and appears by itself once Admin ▸ Website settings records the first partner. Until then the founding page says "Applications open".
+
+### Service pages (30)
+Two columns on wide screens: the article, and a sticky side column with the pillar illustration, "You get", "We track", Start a project, Book a Free Growth Audit. The second hero button is now the audit (it repeated "Start a conversation" before).
+
+### Contact
+- Plain `/contact/` is a short form: name, phone / WhatsApp, optional email, message, consent. It posts to `/api/leads` as `mode: "contact"`. The 5-step form stays for `?mode=audit` and `?mode=call`.
+- The hero heading and lead are in the HTML (they were empty until the script ran).
+- The developer note under the form is gone.
+
+### Speed
+| Page (Lighthouse mobile, local) | Before | After |
+|---|---|---|
+| Home performance | 83 | 92 |
+| Home total blocking time | 350 ms | 110 ms |
+| Contact performance | 87 | 94 |
+| Contact layout shift (CLS) | 0.178 | 0 |
+| Service page (SEO) performance | 94 | 97 |
+
+- One variable Inter Tight file (45 KB) replaces five static files (about 110 KB when all load); two font preloads instead of three.
+- The chatbot (about 270 KB) no longer downloads by itself after 6 seconds. The "Ask FODO" button is there at once; the bot loads on hover, focus, touch or click, or straight away when a chat is already open in the tab.
+- Fonts cached for a year, illustrations / screenshots / logos for 30 days (`_headers`).
+- Home page weight is about 47 KB higher than before because of the illustrations (lazy-loaded, below the first screen).
+
+### Small defects
+- Services filter said "All (20)"; it now counts the real number (30).
+- `_headers`: the report-only CSP line was 2,188 characters, over Cloudflare's 2,000 limit, so Cloudflare dropped it. Hosts already covered by a wildcard in the same directive and the two localhost sources are left out; the line is under 2,000 and applies again.
+- CTAs built with `data-route` had `href="#"` in the HTML; they now carry the real link (work without JavaScript).
+- "Reviews" is out of the header while the reviews page has no reviews (the page and footer link stay).
+- Cookie notice: a small card in the bottom-left corner on desktop instead of a bar across the hero.
+- `theme-glass.css?v=…c` stamp typo, static footer `founders/` link (now `team/`), team page title, brand logo width / height.
+
+## Decided against / left as is
+- **Per-page share images**: drawn, shown to the owner, rejected. Every page keeps `assets/og-fodo.jpg`.
+- **Site-wide `X-Frame-Options`**: `tests/v35` forbids one because it would clash with the stricter headers on the Brain and admin paths. Not added.
+- **Footer heading level** (h2 then h4): on phones the footer headings become accordion buttons, so `aria-level` is not allowed there. Left as before; Lighthouse accessibility stays 98.
+- **3D background on phones**: already 3,600 points at about 30 fps with a capped pixel ratio. Not changed.
+- **Chat button on phones** can still sit over a hero chip at some scroll positions (it is a fixed button).
+- **No video.** A Flow video costs credits and adds weight for little gain here.
+
+## Files
+`scripts/build_pages.py` (ROUTES, VIS, REAL_WORK, `_bw_item`, BRAND_BAND, HOME_SECTIONS, `home_rest`, FOUNDING_INNER, `svc_page`, contact, founding, `_csp_short`, `_headers`), `js/brand-work.js` (new), `js/forms.js`, `js/boot-tail.js`, `js/main.js`, `js/pages.js`, `css/studio.css` (v56 block, one `@font-face`), `assets/visuals/*` (18), `assets/work/*` (12), `assets/fonts/inter-tight-latin-wght-normal.woff2`, every generated page.
+
+## Tests
+- New: `tests/v56-site.test.mjs`, 47 checks (static + Chromium at 1440 px and 390 px: logo click, Esc, no sideways scroll, slot count hidden, chatbot not downloaded after 8 s, short form posts, audit form still 5 steps).
+- Changed on purpose: `tests/v35.test.mjs` line 153 expected Save-Data / 2G visitors to be the only ones who load the bot on tap; now that is everyone.
+- Passed: v56-site 47, v5 pages 668, v9 SEO 137, v35 34, v462 47, v508-csp 15, v51-csp 20, v34-site 17, v511 25, `scripts/check.mjs`.
+
+## Only the owner can provide
+GA4 ID and Meta Pixel ID (Admin ▸ Website settings), approved client reviews, written permission for result numbers, live link + screenshot approval for the five brands without details, real logo files for Plann4U and Ante Air Logistics, Google Business Profile / Clutch / GoodFirms listings, a "starts from" price, and Cloudflare ▸ Caching ▸ Browser Cache TTL set to "Respect existing headers".

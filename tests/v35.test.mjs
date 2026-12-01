@@ -150,6 +150,7 @@ r = await call("admin/security/clear", {}, { as: "own" }); ok(r.j.ok && !(await 
 /* ---------- on-demand chatbot (built pages) ---------- */
 const about = readFileSync(new URL("../about/index.html", import.meta.url), "utf8") + (/js\/boot-tail\.js/.test(readFileSync(new URL("../about/index.html", import.meta.url), "utf8")) ? readFileSync(new URL("../js/boot-tail.js", import.meta.url), "utf8") : "");   /* v50.8: the loader moved from an inline script to js/boot-tail.js (enforced CSP) */
 ok(/bot-ph/.test(about) && /FODO_BOT_LOAD/.test(about) && !/\["pointerdown","keydown","scroll","touchstart"\]\.forEach\(function\(e\)\{addEventListener\(e,go/.test(about), "chatbot: light Ask FODO button at once, the ~246 KB bot loads on demand (not on the first scroll / tap)");
-ok(/s\.async=false/.test(about) && /saveData/.test(about), "…bot files download in parallel, and Save-Data / 2G visitors only get it when they tap");
+/* v56 (intended change): the bot no longer loads by itself after 6 s for anyone; it loads on hover / focus / touch / click, or at once when a chat is already open in this tab */
+ok(/s\.async=false/.test(about) && /if\(chat\)addEventListener\("load"/.test(about) && !/chat\?0:6000/.test(about), "…bot files download in parallel, and every visitor only gets it when they reach for it (or already has a chat open)");
 ok(!all.some((t) => /SUPERSECRET|re_SECRETresendKEY/.test(t)), "no secret in any response");
 console.log("\nv35: " + pass + "/" + (pass + fail) + " passed"); process.exit(fail ? 1 : 0);

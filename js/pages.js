@@ -62,7 +62,7 @@
     { const h=decodeURIComponent(location.hash.slice(1)); if(h&&D.services.some(x=>x.slug===h)){ location.replace(R.services+h+"/"); return; } }
     const grid=document.getElementById("services-grid"), filt=document.getElementById("services-filters"), wrap=document.getElementById("services-wrap");
     grid.innerHTML=D.services.map(svcCard).join("");
-    filt.innerHTML=`<button type="button" aria-pressed="true" data-f="all">All (20)</button>`+D.pillars.map(p=>`<button type="button" aria-pressed="false" data-f="${p.id}">${e(p.name)}</button>`).join("");
+    filt.innerHTML=`<button type="button" aria-pressed="true" data-f="all">All (${D.services.length})</button>`+D.pillars.map(p=>`<button type="button" aria-pressed="false" data-f="${p.id}">${e(p.name)}</button>`).join("");
     filt.addEventListener("click",ev=>{ const b=ev.target.closest("button"); if(!b)return; filt.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b)); grid.querySelectorAll("[data-pillar]").forEach(c=>c.style.display=(b.dataset.f==="all"||c.dataset.pillar===b.dataset.f)?"":"none"); });
     hashState(wrap,(id,det)=>{ const s=D.services.find(x=>x.slug===id); if(!s)return false;
       document.title=`${s.name}: FODO`;

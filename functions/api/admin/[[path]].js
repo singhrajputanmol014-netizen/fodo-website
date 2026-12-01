@@ -90,6 +90,7 @@ export async function onRequest(ctx) {
           if (a === "lead" && path[2]) return json(Object.assign({ ok: true }, await LI.lead(env, path[2])));
           if (a === "blocklist") return json(Object.assign({ ok: true, defaults: LI.DEFAULT_BLOCK }, await LI.blockList(env)));   /* v55.31 */
           if (a === "profile-pdf") return json(Object.assign({ ok: true }, await LI.profilePdf(env, null))); if (a === "always-files") return json(Object.assign({ ok: true }, await LI.alwaysFiles(env, null))); if (a === "auto") return json(Object.assign({ ok: true }, await LI.autoStatus(env, { list: q.get("list"), lite: q.get("lite") === "1" })));   /* v55.30 */
+          if (a === "calls") return json(Object.assign({ ok: true }, await LI.callList(env, lq))); if (a === "call-history" && path[2]) return json(Object.assign({ ok: true }, await LI.callHistory(env, path[2]))); if (a === "calls-export") return json(Object.assign({ ok: true }, await LI.callExport(env)));   /* v55.48 Calling tracker */
           if (a === "imports") return json(Object.assign({ ok: true }, await LI.imports(env)));   /* v55.29 client databases */
           if (a === "stats") return json(Object.assign({ ok: true, statuses: LI.STATUSES, industries: LI.INDUSTRIES }, await LI.stats(env, lq)));
           if (a === "jobs") return json(Object.assign({ ok: true }, await LI.jobs(env)));
@@ -167,6 +168,7 @@ export async function onRequest(ctx) {
         else if (a === "profile-pdf") r = await LI.profilePdf(env, b); else if (a === "always-files") r = await LI.alwaysFiles(env, b); else if (a === "auto") r = await LI.autoSet(env, b, u.email);
         else if (a === "blocklist") r = await LI.blockList(env, { words: Array.isArray(b.words) ? b.words : String(b.words || "").split(/[\n,]+/) });
         else if (a === "email-check") r = await LI.emailCheck(env, b, u.email);
+        else if (a === "call" && id) r = await LI.callLog(env, id, b, u.email); else if (a === "call-follow" && id) r = await LI.callFollow(env, id, b); else if (a === "call-delete" && id) r = await LI.callDelete(env, id); else if (a === "call-add") r = await LI.callAdd(env, b, u.email);   /* v55.48 Calling tracker */
         else if (a === "import-preview") r = await LI.importPreview(env, b);   /* v55.28 own client data */
         else if (a === "import") { r = await LI.importRows(env, b, u.email); await logEvent(env, u.id, "li_import", r.added.length + " added · " + r.updated.length + " updated"); }
         else if (a === "jobs" && id === "save") r = await LI.saveJob(env, b, u.email);

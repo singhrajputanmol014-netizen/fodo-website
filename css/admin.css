@@ -296,3 +296,16 @@ tr[data-li]{cursor:pointer}tr[data-li]:hover td{background:color-mix(in srgb,var
 .ad-li-seen{display:block;margin-top:3px;font-size:.78rem;color:#60a5fa;font-weight:600}.ad-li-unseen{display:block;margin-top:3px;font-size:.75rem}
 .ad-li-auto h2 small{display:block;font-weight:400;margin-top:2px}.ad-li-autod{display:grid;grid-template-columns:90px 1fr;gap:8px 14px;margin:12px 0}.ad-li-autod dt{font-weight:700}.ad-li-autod dd{margin:0}.ad-li-autop{margin:8px 0}.ad-li-autob{margin:10px 0}
 .ad-li-sep{display:inline-block;width:1px;height:20px;background:var(--line,#333);margin:0 6px;vertical-align:middle}
+
+/* v55.48 Calling tracker (same tokens and pieces as the rest of Admin) */
+.ad-ct-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.ad-ct-count{margin:0 0 10px;font-size:13px}
+.ad-ct-name{all:unset;cursor:pointer;font-weight:700;color:var(--text)}.ad-ct-name:hover{text-decoration:underline}.ad-ct-name:focus-visible{outline:2px solid var(--xr-acc,#9C91FF);outline-offset:2px;border-radius:4px}
+.ad-ct-acts{display:flex;flex-wrap:wrap;gap:6px}.ad-ct-due{color:var(--err);font-weight:700}
+.ad-ct-dlg .cfx-box{max-width:480px;max-height:90vh;overflow:auto}.ad-ct-dlg.ad-ct-wide .cfx-box{max-width:640px;width:calc(100vw - 32px)}
+.ad-ct-dlg .cfx-box p{white-space:normal;max-height:none}.ad-ct-dlg .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.ad-ct-dlg .ad-in{margin:0}.ad-ct-dlg h4{margin:18px 0 8px;font-size:15px}
+.ad-ct-num{font:800 26px/1.2 var(--font-display);letter-spacing:.01em;margin:6px 0 4px;user-select:all}.ad-ct-hint{font-size:12.5px;margin:10px 0 0}
+.ad-ct-ol{margin:0 0 10px;padding-left:20px;display:grid;gap:6px;font-size:14px;line-height:1.5}
+.ad-ct-dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:12px 0;font-size:14px}.ad-ct-dl dt{color:var(--muted)}.ad-ct-dl dd{margin:0;overflow-wrap:anywhere}
+.ad-ct-note{white-space:pre-wrap!important;font-size:14px;padding:10px 12px;border:1px solid var(--line-3,var(--line));border-radius:12px}
+.ad-ct-hist{list-style:none;margin:0;padding:0;display:grid;gap:8px}.ad-ct-hist li{padding:10px 12px;border:1px solid var(--line-3,var(--line));border-radius:12px}.ad-ct-hist li>div{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ad-ct-hist li>div .btn{margin-left:auto}.ad-ct-hist p{margin:6px 0 2px;font-size:14px;white-space:pre-wrap!important}
+@media (max-width:900px){.ad-ct-kpis{grid-template-columns:1fr 1fr}}

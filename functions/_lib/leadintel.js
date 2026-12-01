@@ -89,7 +89,12 @@ const MIG = ["ALTER TABLE li_businesses ADD COLUMN email_check TEXT", "ALTER TAB
   /* v55.39 Leads & clients pages read 100 rows from an index instead of sorting all leads */
   /* v55.41 small settings / state (auto email, every-email files, mail-server cache) live in D1: KV allows only 1,000 writes a day on the free plan */
   "CREATE TABLE IF NOT EXISTS li_kv (k TEXT PRIMARY KEY, v TEXT, exp INTEGER)",
-  "CREATE INDEX IF NOT EXISTS li_biz_st_score ON li_businesses(archived, status, score)", "CREATE INDEX IF NOT EXISTS li_biz_st_upd ON li_businesses(archived, status, updated_at)", "CREATE INDEX IF NOT EXISTS li_biz_mail ON li_businesses(email_check, status)"];
+  "CREATE INDEX IF NOT EXISTS li_biz_st_score ON li_businesses(archived, status, score)", "CREATE INDEX IF NOT EXISTS li_biz_st_upd ON li_businesses(archived, status, updated_at)", "CREATE INDEX IF NOT EXISTS li_biz_mail ON li_businesses(email_check, status)",
+  /* v55.48 Calling tracker: one row per phone call; the lead row carries the latest outcome and the next follow-up so the list reads from an index */
+  "CREATE TABLE IF NOT EXISTS li_calls (id INTEGER PRIMARY KEY AUTOINCREMENT, business_id TEXT, at TEXT, outcome TEXT, note TEXT, follow_up TEXT, by_email TEXT, created_at TEXT)",
+  "CREATE INDEX IF NOT EXISTS li_calls_biz ON li_calls(business_id, at)", "CREATE INDEX IF NOT EXISTS li_calls_at ON li_calls(at)",
+  "ALTER TABLE li_businesses ADD COLUMN call_status TEXT", "ALTER TABLE li_businesses ADD COLUMN call_follow TEXT", "ALTER TABLE li_businesses ADD COLUMN call_last TEXT", "ALTER TABLE li_businesses ADD COLUMN calls INTEGER DEFAULT 0",
+  "CREATE INDEX IF NOT EXISTS li_biz_follow ON li_businesses(call_follow)", "CREATE INDEX IF NOT EXISTS li_biz_callst ON li_businesses(archived, call_status)", "CREATE INDEX IF NOT EXISTS li_biz_arch_new ON li_businesses(archived, created_at)"];
 export async function ldb(env) {
   const d = await adb(env); if (!d) throw err("Database not connected.", 503);
   await SCH.setup(d, "leadintel", async () => { await SCH.ddl(d, DDL); await SCH.alters(d, MIG); });
@@ -1414,4 +1419,90 @@ export async function autoTick(env, budgetMs, manual) {
   }
   await autoSave(env, st);
   return { sent, manual: !!manual, today: st.sent_today, total: st.total, on: st.on, error: st.on ? null : st.paused_why || null };
+}
+
+/* ---------------- v55.48 Calling tracker (Admin > Lead Intelligence > Calling tracker) ----------------
+   Works on the same leads as the rest of Lead Intelligence. Nothing here places a call: the page opens the number in the
+   caller's own phone app (tel: link / Windows Phone Link); the person calls from their own SIM and logs the result. */
+export const CALL_OUTCOMES = ["Connected", "No answer", "Callback requested", "Interested", "Proposal sent", "Won", "Not interested", "Wrong number"];
+const CALL_LEAD_STATUS = { Connected: "called", "Callback requested": "follow_up", Interested: "interested", "Proposal sent": "proposal", Won: "converted", "Not interested": "not_interested" };   /* No answer / Wrong number: the lead was not reached, its status stays */
+export const istToday = (ms) => new Date((ms || Date.now()) + 19800000).toISOString().slice(0, 10);
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.parse(s + "T00:00:00Z"));
+export const dialNumber = (p) => { const raw = String(p || "").trim(), g = raw.replace(/\D/g, ""); if (g.length < 8 || g.length > 15) return ""; if (raw.charAt(0) === "+") return "+" + g; if (g.length === 10 && /^[6-9]/.test(g)) return "+91" + g; if (g.length === 12 && g.indexOf("91") === 0) return "+" + g; if (g.length === 11 && g.charAt(0) === "0") return "+91" + g.slice(1); return g; };
+const CALL_COLS = "id,name,owner_name,owner_role,city,locality,industry,category,phone,whatsapp,email,status,source,source_ref,notes,call_status,call_follow,call_last,COALESCE(calls,0) AS calls";
+export async function callList(env, q) {
+  const d = await ldb(env); q = q || {}; const w = ["archived=0"], a = [], today = istToday();
+  const add = (sql, v) => { a.push(v); w.push(sql.replace(/\?/g, "?" + a.length)); };
+  if (q.q) { const s = "%" + clip(q.q, 80).toLowerCase() + "%"; a.push(s); const n = a.length; const g = String(q.q).replace(/\D/g, ""); let ph = ""; if (g.length >= 4) { a.push("%" + g.slice(-10) + "%"); ph = " OR COALESCE(phone_key,'') LIKE ?" + a.length; }
+    w.push("(lower(name) LIKE ?" + n + " OR lower(COALESCE(owner_name,'')) LIKE ?" + n + " OR lower(COALESCE(city,'')) LIKE ?" + n + " OR lower(COALESCE(email,'')) LIKE ?" + n + " OR lower(id) LIKE ?" + n + ph + ")"); }
+  if (q.outcome === "none") w.push("call_status IS NULL"); else if (q.outcome) { if (CALL_OUTCOMES.indexOf(q.outcome) < 0) throw err("Unknown outcome."); add("call_status=?", q.outcome); }
+  if (q.phone === "has") w.push("COALESCE(phone_key,'')<>''"); else if (q.phone === "none") w.push("COALESCE(phone_key,'')=''");
+  if (q.list) add("source_ref=?", clip(q.list, 80));
+  const due = q.view === "due"; if (due) add("call_follow IS NOT NULL AND call_follow<=?", today);
+  const where = " WHERE " + w.join(" AND "), per = 50, page = Math.max(1, Math.min(100000, parseInt(q.page, 10) || 1));
+  const rows = await all(d, "SELECT " + CALL_COLS + " FROM li_businesses" + where + " ORDER BY " + (due ? "call_follow, id" : "created_at DESC, id") + " LIMIT " + per + " OFFSET " + (page - 1) * per, ...a);
+  /* counting every lead on each click is what used up the daily D1 read allowance before, so an unsearched count is kept for 2 minutes */
+  const ck = "li:calln:" + [q.outcome || "", q.phone || "", q.list || ""].join("|"); let total = null;
+  if (!q.q && !due) { const c = await kget(env, ck); if (c != null && c !== "") total = +c; }
+  if (total == null) { total = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + where, ...a)) || {}).n || 0; if (!q.q && !due) await kput(env, ck, String(total), 120); }
+  let leads = null; const lk = await kget(env, "li:calln:||"); if (lk != null && lk !== "") leads = +lk;
+  if (leads == null) { leads = (!q.q && !due && !q.outcome && !q.phone && !q.list) ? total : ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0")) || {}).n || 0; await kput(env, "li:calln:||", String(leads), 120); }
+  const dayStart = new Date(Date.parse(today + "T00:00:00Z") - 19800000).toISOString();
+  const stats = { leads,
+    today: ((await one(d, "SELECT COUNT(*) AS n FROM li_calls WHERE at>=?1", dayStart)) || {}).n || 0,
+    due: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE call_follow IS NOT NULL AND call_follow<=?1 AND archived=0", today)) || {}).n || 0,
+    won: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0 AND call_status='Won'")) || {}).n || 0 };
+  rows.forEach((r) => { r.dial = dialNumber(r.phone || r.whatsapp); r.wa = waNumber(r.whatsapp || r.phone); r.due = !!(r.call_follow && r.call_follow <= today); });
+  return { leads: rows, total, page, pages: Math.max(1, Math.ceil(total / per)), per, stats, outcomes: CALL_OUTCOMES, today };
+}
+export async function callHistory(env, id) {
+  const d = await ldb(env), b = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE id=?1", String(id || "")); if (!b) throw err("Lead not found.", 404);
+  b.dial = dialNumber(b.phone || b.whatsapp); b.wa = waNumber(b.whatsapp || b.phone);
+  return { lead: b, calls: await all(d, "SELECT id, at, outcome, note, follow_up, by_email FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 200", b.id), outcomes: CALL_OUTCOMES };
+}
+async function callSync(d, id) {   /* the lead row mirrors its newest call */
+  const last = await one(d, "SELECT at, outcome, follow_up FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 1", id), n = ((await one(d, "SELECT COUNT(*) AS n FROM li_calls WHERE business_id=?1", id)) || {}).n || 0;
+  await run(d, "UPDATE li_businesses SET call_status=?2, call_follow=?3, call_last=?4, calls=?5, updated_at=?6 WHERE id=?1", id, last ? last.outcome : null, last && last.follow_up ? last.follow_up : null, last ? last.at : null, n, nowIso());
+}
+export async function callLog(env, id, b, by) {
+  const d = await ldb(env), cur = await one(d, "SELECT id, status FROM li_businesses WHERE id=?1", String(id || "")); if (!cur) throw err("Lead not found.", 404); b = b || {};
+  if (CALL_OUTCOMES.indexOf(b.outcome) < 0) throw err("Choose the call outcome.");
+  let at = nowIso(); if (b.at) { const t = Date.parse(b.at); if (isNaN(t)) throw err("That date and time is not valid."); if (t > Date.now() + 3600000) throw err("A call cannot be logged in the future."); at = new Date(t).toISOString(); }
+  const fu = b.follow_up ? String(b.follow_up) : ""; if (fu && !isDay(fu)) throw err("The follow-up date is not valid.");
+  await run(d, "INSERT INTO li_calls (business_id, at, outcome, note, follow_up, by_email, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", cur.id, at, b.outcome, clip(b.note, 2000), fu || null, clip(by, 254), nowIso());
+  await callSync(d, cur.id);
+  const to = CALL_LEAD_STATUS[b.outcome];
+  if (to && to !== cur.status && cur.status !== "dnc" && cur.status !== "converted") {
+    await run(d, "UPDATE li_businesses SET status=?2 WHERE id=?1", cur.id, to);
+    await run(d, "INSERT INTO li_outreach (business_id, from_status, to_status, channel, note, by_email, at) VALUES (?1,?2,?3,'call',?4,?5,?6)", cur.id, cur.status, to, clip("Call: " + b.outcome + (b.note ? " · " + b.note : ""), 500), clip(by, 254), nowIso());
+  }
+  await act(d, "call", cur.id, b.outcome + (fu ? " · follow-up " + fu : ""), by);
+  return callHistory(env, cur.id);
+}
+/* close or move the pending follow-up without logging a call */
+export async function callFollow(env, id, b) {
+  const d = await ldb(env), cur = await one(d, "SELECT id FROM li_businesses WHERE id=?1", String(id || "")); if (!cur) throw err("Lead not found.", 404);
+  const fu = b && b.follow_up ? String(b.follow_up) : ""; if (fu && !isDay(fu)) throw err("The follow-up date is not valid.");
+  await run(d, "UPDATE li_businesses SET call_follow=?2, updated_at=?3 WHERE id=?1", cur.id, fu || null, nowIso());
+  return callHistory(env, cur.id);
+}
+export async function callDelete(env, callId) {
+  const d = await ldb(env), c = await one(d, "SELECT id, business_id FROM li_calls WHERE id=?1", parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
+  await run(d, "DELETE FROM li_calls WHERE id=?1", c.id); await callSync(d, c.business_id);
+  return callHistory(env, c.business_id);
+}
+/* one lead typed in by hand: goes through the same importer as a client sheet, so duplicates are caught the same way */
+export async function callAdd(env, b, by) {
+  b = b || {}; const name = clip(b.business || b.name, 160), person = clip(b.person, 120);
+  if (!name && !person) throw err("Type the business or the contact name.");
+  if (b.phone && !dialNumber(b.phone)) throw err("That phone number does not look right.");
+  const r = await importRows(env, { rows: [{ name: name || person, person, phone: clip(b.phone, 40), city: clip(b.city, 100), email: clip(b.email, 200), industry: clip(b.service, 140), notes: clip(b.notes, 4000) }], tag: "Calling tracker", status: "not_contacted" }, by);
+  if (r.added.length) { const d = await ldb(env); await run(d, "UPDATE li_kv SET v=NULL, exp=1 WHERE k LIKE 'li:calln:%'"); return { id: r.added[0].id, added: true }; }
+  const sk = r.skipped[0] || {}; if (sk.id) return { id: sk.id, added: false, reason: "This lead is already saved (" + sk.id + ")." };
+  throw err(sk.reason || "Could not add that lead.");
+}
+export async function callExport(env) {
+  const d = await ldb(env);
+  const rows = await all(d, "SELECT c.at, c.outcome, c.note, c.follow_up, c.by_email, b.id, b.name, b.owner_name, b.phone, b.city FROM li_calls c JOIN li_businesses b ON b.id=c.business_id ORDER BY c.at DESC LIMIT 5000");
+  return { rows };
 }

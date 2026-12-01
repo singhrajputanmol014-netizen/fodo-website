@@ -33,6 +33,8 @@ COFOUNDER_EMAIL = "rohit@fodo.co.in"
 COFOUNDER_PHONE = "+918901492884"
 FOUNDER3 = "Ravi Singh"   # v55.42: Founder & Chief Growth Officer (title as on his LinkedIn profile)
 FOUNDER3_LINKEDIN = "https://www.linkedin.com/in/ravi-singh-95b21496/"
+FOUNDER3_EMAIL = "ravi@fodo.co.in"
+FOUNDER3_PHONE = "+919999378143"
 
 ORG_ID, BIZ_ID, SITE_ID, FOUNDER_ID = SITE + "/#organization", SITE + "/#business", SITE + "/#website", SITE + "/about/#founder"
 COFOUNDER_ID = SITE + "/about/#cofounder"
@@ -75,7 +77,7 @@ def cofounder_person():
 
 def founder3_person():
     return {"@type": "Person", "@id": FOUNDER3_ID, "name": FOUNDER3, "jobTitle": "Founder & Chief Growth Officer", "worksFor": {"@id": ORG_ID},
-            "url": SITE + "/founders/#ravi-singh", "sameAs": [FOUNDER3_LINKEDIN]}
+            "url": SITE + "/founders/#ravi-singh", "email": FOUNDER3_EMAIL, "telephone": FOUNDER3_PHONE, "sameAs": [FOUNDER3_LINKEDIN]}
 
 def provider_ref():
     """Short reference used by Service / location schema so every page points at the same entity."""

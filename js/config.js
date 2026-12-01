@@ -17,7 +17,7 @@ window.FODO = {
   xUrl: "https://x.com/fodo_media",
   linkedinCompanyUrl: "https://www.linkedin.com/company/fodo_co_in/",
   facebookUrl: "https://www.facebook.com/profile.php?id=61576317054529",
-  linkedinUrl: "https://www.linkedin.com/in/anmol-singh-43720724a",
+  linkedinUrl: "https://www.linkedin.com/in/anmolsingh-fodo/",
   founderName: "Anmol Singh",
   founderTitle: "Founder, FODO",
   coFounderName: "Rohit Saini",

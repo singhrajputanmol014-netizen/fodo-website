@@ -26,14 +26,17 @@ X_PROFILE = "https://x.com/fodo_media"   # v51.4: FODO brand account on X
 LINKEDIN_COMPANY = "https://www.linkedin.com/company/fodo_co_in/"   # v51.5: FODO company page
 FACEBOOK_PAGE = "https://www.facebook.com/profile.php?id=61576317054529"   # v51.5: FODO Facebook Page
 FOUNDER = "Anmol Singh"
-FOUNDER_LINKEDIN = "https://www.linkedin.com/in/anmol-singh-43720724a"
+FOUNDER_LINKEDIN = "https://www.linkedin.com/in/anmolsingh-fodo/"   # v55.42: current profile URL (the old one redirects here)
 COFOUNDER = "Rohit Saini"
 COFOUNDER_LINKEDIN = "https://www.linkedin.com/in/rohit-saini-7748a6280"
 COFOUNDER_EMAIL = "rohit@fodo.co.in"
 COFOUNDER_PHONE = "+918901492884"
+FOUNDER3 = "Ravi Singh"   # v55.42: Founder & Chief Growth Officer (title as on his LinkedIn profile)
+FOUNDER3_LINKEDIN = "https://www.linkedin.com/in/ravi-singh-95b21496/"
 
 ORG_ID, BIZ_ID, SITE_ID, FOUNDER_ID = SITE + "/#organization", SITE + "/#business", SITE + "/#website", SITE + "/about/#founder"
 COFOUNDER_ID = SITE + "/about/#cofounder"
+FOUNDER3_ID = SITE + "/founders/#ravi-singh"
 AREA_SERVED = [{"@type": "Country", "name": n} for n in
                ["India", "United Arab Emirates", "United Kingdom", "United States", "Canada", "Australia", "Singapore"]]
 KNOWS_ABOUT = ["Digital marketing", "Search engine optimisation", "Local SEO", "Google Ads", "Meta Ads", "LinkedIn Ads", "Content marketing",
@@ -60,7 +63,7 @@ def org_graph():
            "publisher": {"@id": ORG_ID},
            "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": SITE + "/?q={search_term_string}"},
                                "query-input": "required name=search_term_string"}}
-    return {"@context": "https://schema.org", "@graph": [org, biz, web, person(), cofounder_person()]}
+    return {"@context": "https://schema.org", "@graph": [org, biz, web, person(), cofounder_person(), founder3_person()]}
 
 def person():
     return {"@type": "Person", "@id": FOUNDER_ID, "name": FOUNDER, "jobTitle": "Founder", "worksFor": {"@id": ORG_ID},
@@ -69,6 +72,10 @@ def person():
 def cofounder_person():
     return {"@type": "Person", "@id": COFOUNDER_ID, "name": COFOUNDER, "jobTitle": "Co-founder", "worksFor": {"@id": ORG_ID},
             "url": SITE + "/about/#cofounder", "email": COFOUNDER_EMAIL, "telephone": COFOUNDER_PHONE, "sameAs": [COFOUNDER_LINKEDIN]}
+
+def founder3_person():
+    return {"@type": "Person", "@id": FOUNDER3_ID, "name": FOUNDER3, "jobTitle": "Founder & Chief Growth Officer", "worksFor": {"@id": ORG_ID},
+            "url": SITE + "/founders/#ravi-singh", "sameAs": [FOUNDER3_LINKEDIN]}
 
 def provider_ref():
     """Short reference used by Service / location schema so every page points at the same entity."""
@@ -83,8 +90,8 @@ PAGE_META = {
        "FODO is a digital growth agency headquartered in New Delhi: SEO, paid ads, content, social, brand and web for ambitious brands across India and worldwide."),
  "/services/": ("Digital Marketing Services: SEO, Ads, Content & Web | FODO",
        "30 digital marketing services for brands in India and worldwide, paid ads, SEO, content, social, brand, web, AI and tech. Open any service for details."),
- "/about/": ("About FODO: Founders Anmol Singh & Rohit Saini",
-       "Why FODO exists, the six-stage Growth System that keeps work accountable, and the founders clients work with directly: Anmol Singh and Rohit Saini."),
+ "/about/": ("About FODO: Anmol Singh, Rohit Saini & Ravi Singh",
+       "Why FODO exists, the six-stage Growth System that keeps work accountable, and the three founders clients work with directly."),
  "/industries/": ("Industries We Serve: Marketing by Sector | FODO",
        "How FODO approaches growth for e-commerce and D2C, healthcare, real estate, startups, SaaS, local businesses and personal brands, challenges, channels, KPIs."),
  "/work/": ("Work: Concept Case Studies | FODO",

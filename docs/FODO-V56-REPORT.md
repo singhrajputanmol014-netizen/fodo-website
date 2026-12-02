@@ -83,3 +83,10 @@ GA4 ID and Meta Pixel ID (Admin ▸ Website settings), approved client reviews, 
 - At full resolution, three more clips showed a grey four-point star that the model had copied into the scene: standout (frames ~150 to 175), tech-commerce (frames ~6 to 16), paid-media (small stars in the dark background, and one on the outer ring around frames 44 to 78). These were painted out per frame: an inpaint for stars on dark backgrounds, and a motion-matched patch from a clean frame for the star on the ring. All 20 clips were then checked frame by frame (24 frames each, plus zoomed crops).
 - The standout poster now matches its clip's first frame. The paid-media and tech-commerce posters were refreshed from the cleaned frames.
 - Tests: v56-site 58 checks (updated for the HD files), v5-pages 668, v9-seo 137, v35 34, v508-csp 15, scripts/check.mjs. Playwright at 1440 px: 8/8 loops playing; at 390 px: 0 videos.
+
+
+## v56.4 (2 December 2026): Growth System light only climbs
+
+- The owner asked that the light on the Growth System stairs only goes up and never comes back down. `growth-system-hd.mp4` is now forward only: source frames 24 to 167, and the last 24 frames crossfade into the first 24, so the loop restarts without a jump. 168 frames, 7 s, about 1.1 MB. Its poster (`growth-system-960/560.webp`) is the new first frame. Every other clip stays forward + reverse.
+- `/assets/video/*` is served with a 30-day cache, so `VV()` now adds `?h=<first 8 chars of the sha1 of the file>` to every `data-video` URL. When a clip changes, its URL changes, and the other clips stay cached.
+- Tests: v56-site 59 checks (new: growth-system is a 7 s forward loop; URLs carry the hash), v5-pages 668, check.mjs.

@@ -227,10 +227,17 @@ VIS_ALT = {"paid-media": "a beam of violet light hitting the centre of a glass t
     "real-estate": "a glass key with violet-lit teeth and a small glass house", "saas": "three floating glass dashboard panels, one chart lit violet", "startups": "a glass paper plane leaving a violet light trail", "growth-lab": "a dark glass sphere scanned by a sheet of violet light",
     "founding": "two glass blocks joined by a seam of violet light", "pro": "glass creative tools, a camera lens glowing violet", "growth-system": "six glass steps with a thread of violet light climbing them"}
 IND_VIS = {"ecommerce": "ecommerce", "healthcare": "healthcare", "local-business": "local-business", "personal-brands": "personal-brands", "real-estate": "real-estate", "saas": "saas", "startups": "startups"}
+_VH = {}
+def _vh(k):
+    """v56.4: short content hash of the clip, so a re-made clip gets a new URL (assets/video/* is cached for 30 days)."""
+    if k not in _VH:
+        import hashlib
+        with open(os.path.join(ROOT, "assets", "video", f"{k}-hd.mp4"), "rb") as fh: _VH[k] = hashlib.sha1(fh.read()).hexdigest()[:8]
+    return _VH[k]
 def VV(k, w, sizes, r="", vsize=800, tag="span", cls="vis-wrap"):
     """v56.2: an illustration that also has a Flow video loop (assets/video/<k>-hd.mp4, v56.3: one 960x720 HD file per key, vsize is unused). The <img> is the HTML; js/vis-video.js
     adds the muted loop on wide screens only. The image is the clip's own first frame, so nothing jumps when the clip starts."""
-    return f'<{tag} class="{cls} vis-video" data-video="{r}assets/video/{k}-hd.mp4">{VIS(k, w, sizes, r=r)}</{tag}>'
+    return f'<{tag} class="{cls} vis-video" data-video="{r}assets/video/{k}-hd.mp4?h={_vh(k)}">{VIS(k, w, sizes, r=r)}</{tag}>'
 def BANNER(k, r=""):
     """v56.1: a wide illustration at the top of a page's main section (4:3 source shown 2:1 wide, lazy, sized); v56.2: with its loop."""
     return f'<figure class="vis-banner reveal">{VV(k, 960, "(min-width:1024px) 1040px, 96vw", r=r)}</figure>'

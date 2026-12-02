@@ -48,6 +48,7 @@ ok((home.match(/class="vis-wrap vis-video" data-video="assets\/video\/[a-z-]+-hd
 ok(/<figure class="svx-fig vis-video" data-video="\.\.\/\.\.\/assets\/video\/seo-hd\.mp4\?h=[0-9a-f]{8}">/.test(svc) && ["industries/saas", "growth-lab", "founding-programme", "become-a-pro"].every((p) => /class="vis-wrap vis-video" data-video="[./]*assets\/video\/[a-z-]+-hd\.mp4\?h=[0-9a-f]{8}"/.test(R(p + "/index.html"))), "service, industry, Growth Lab, founding and Pro pages carry their loop");
 ok(!/\.webm["?]/.test(home), "pages reference mp4 only (no webm source)");
 ok(fs.readFileSync(path.join(ROOT, "assets/video/standout-hd.mp4")).subarray(4, 8).toString() === "ftyp", "the standout loop is a real mp4");
+ok(/addEventListener\("change",load\)/.test(R("js/boot-tail.js")), "v56.5: the loop loader also starts when a small or minimised window becomes wide");
 { /* v56.4: the Growth System light only climbs: a 7 s forward loop with a crossfade, never played in reverse (ping-pong clips are 16 s) */
   const b = fs.readFileSync(path.join(ROOT, "assets/video/growth-system-hd.mp4")), i = b.indexOf("mvhd"), ver = b[i + 4], ts = ver ? b.readUInt32BE(i + 24) : b.readUInt32BE(i + 16), du = ver ? Number(b.readBigUInt64BE(i + 28)) : b.readUInt32BE(i + 20);
   ok(i > 0 && Math.abs(du / ts - 7) < 0.3, "growth-system loop runs forward only (7 s, not a 16 s ping-pong)"); }

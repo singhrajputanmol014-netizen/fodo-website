@@ -90,3 +90,9 @@ GA4 ID and Meta Pixel ID (Admin ▸ Website settings), approved client reviews, 
 - The owner asked that the light on the Growth System stairs only goes up and never comes back down. `growth-system-hd.mp4` is now forward only: source frames 24 to 167, and the last 24 frames crossfade into the first 24, so the loop restarts without a jump. 168 frames, 7 s, about 1.1 MB. Its poster (`growth-system-960/560.webp`) is the new first frame. Every other clip stays forward + reverse.
 - `/assets/video/*` is served with a 30-day cache, so `VV()` now adds `?h=<first 8 chars of the sha1 of the file>` to every `data-video` URL. When a clip changes, its URL changes, and the other clips stay cached.
 - Tests: v56-site 59 checks (new: growth-system is a 7 s forward loop; URLs carry the hash), v5-pages 668, check.mjs.
+
+
+## v56.5 (2 December 2026): loops also start after the window gets wider
+
+- `js/boot-tail.js` decided only once, at page load, whether to load `js/vis-video.js` (screens 1024 px and wider). A page opened in a small, half-screen or minimised window then never got its loops, even after it was maximised. The loader now also listens to the media query and loads the script when the window becomes wide.
+- JS only (`/js/*` is no-cache), no page rebuild. Tests: v56-site 60 checks; Playwright: at 800 px 0 videos, after resizing to 1440 px 8/8 playing.

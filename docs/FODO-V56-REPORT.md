@@ -73,3 +73,13 @@ GA4 ID and Meta Pixel ID (Admin ▸ Website settings), approved client reviews, 
 - `VV()` in build_pages.py: home pillar cards (560), home Growth System banner (800), service sidebars (560), industry / Growth Lab / founding / Pro banners (800), standout figure (800). The image stays in the HTML; `js/vis-video.js` (loaded by `js/boot-tail.js` only at 1024 px and wider) adds a muted inline loop when the figure scrolls into view and pauses it off screen. Phones, `prefers-reduced-motion` and data saver get the image only.
 - Pages reference mp4 only; `assets/video/standout-800.webm` is no longer used (the file stays in the repo, harmless).
 - Tests: `tests/v56-site.test.mjs` 58 checks; v5-pages 668, v9-seo 137, v508-csp, v35 34, `scripts/check.mjs` all pass. Playwright: 1440 px home 8/8 loops playing, phone 0 videos, no horizontal overflow.
+
+
+## v56.3 (2 December 2026): HD video loops
+
+- The v56.2 loops were encoded small (800 px under 700 KB, 560 px under 340 KB, about 0.3 Mbps), and the home cards stretched the 560 file to about 760 px, so they looked blurry. The Flow sources are 1280x720 at 1.5 to 3 Mbps.
+- Now one file per key, `assets/video/<k>-hd.mp4`: the full 960x720 crop (x=110, Flow's corner marks cut off), forward + reverse, H.264 High, CRF 20, preset slow, tune film. 20 files, 1.5 to 4 MB each, about 45 MB in total. Only the clips in view load, and only on screens 1024 px and wider.
+- `VV()` points every illustration to its `-hd.mp4`. Pages no longer reference the old `-560.mp4`, `-800.mp4` and `standout-800.webm` files (delete them from the repo when convenient).
+- At full resolution, three more clips showed a grey four-point star that the model had copied into the scene: standout (frames ~150 to 175), tech-commerce (frames ~6 to 16), paid-media (small stars in the dark background, and one on the outer ring around frames 44 to 78). These were painted out per frame: an inpaint for stars on dark backgrounds, and a motion-matched patch from a clean frame for the star on the ring. All 20 clips were then checked frame by frame (24 frames each, plus zoomed crops).
+- The standout poster now matches its clip's first frame. The paid-media and tech-commerce posters were refreshed from the cleaned frames.
+- Tests: v56-site 58 checks (updated for the HD files), v5-pages 668, v9-seo 137, v35 34, v508-csp 15, scripts/check.mjs. Playwright at 1440 px: 8/8 loops playing; at 390 px: 0 videos.

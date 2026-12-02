@@ -228,9 +228,9 @@ VIS_ALT = {"paid-media": "a beam of violet light hitting the centre of a glass t
     "founding": "two glass blocks joined by a seam of violet light", "pro": "glass creative tools, a camera lens glowing violet", "growth-system": "six glass steps with a thread of violet light climbing them"}
 IND_VIS = {"ecommerce": "ecommerce", "healthcare": "healthcare", "local-business": "local-business", "personal-brands": "personal-brands", "real-estate": "real-estate", "saas": "saas", "startups": "startups"}
 def VV(k, w, sizes, r="", vsize=800, tag="span", cls="vis-wrap"):
-    """v56.2: an illustration that also has a Flow video loop (assets/video/<k>-<vsize>.mp4). The <img> is the HTML; js/vis-video.js
+    """v56.2: an illustration that also has a Flow video loop (assets/video/<k>-hd.mp4, v56.3: one 960x720 HD file per key, vsize is unused). The <img> is the HTML; js/vis-video.js
     adds the muted loop on wide screens only. The image is the clip's own first frame, so nothing jumps when the clip starts."""
-    return f'<{tag} class="{cls} vis-video" data-video="{r}assets/video/{k}-{vsize}.mp4">{VIS(k, w, sizes, r=r)}</{tag}>'
+    return f'<{tag} class="{cls} vis-video" data-video="{r}assets/video/{k}-hd.mp4">{VIS(k, w, sizes, r=r)}</{tag}>'
 def BANNER(k, r=""):
     """v56.1: a wide illustration at the top of a page's main section (4:3 source shown 2:1 wide, lazy, sized); v56.2: with its loop."""
     return f'<figure class="vis-banner reveal">{VV(k, 960, "(min-width:1024px) 1040px, 96vw", r=r)}</figure>'

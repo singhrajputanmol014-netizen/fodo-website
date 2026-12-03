@@ -118,7 +118,7 @@ ok(/\["li-calls", "Calling tracker"/.test(AJ) && /"li-calls": liCalls/.test(AJ) 
 ok(/href="tel:' \+ esc\(x\.dial\)/.test(AJ) && /ms-settings:mobile-devices-addphone-direct/.test(AJ) && /Copy number/.test(AJ), "Use my SIM offers Dial number, Copy number and Open Phone Link");
 const CT = AJ.slice(AJ.indexOf("v55.48 Calling tracker"), AJ.indexOf("function liGate"));
 ok(!/onclick=|onsubmit=|<script/.test(CT) && !/—/.test(CT) && !/\bworker/i.test(CT), "no inline handlers, long dashes or banned words in the page code");
-ok(/\.ad-ct-kpis/.test(AC) && /SCHEMA_VERSION = "55\.48"/.test(SJ), "styles shipped and the schema version was bumped for the new table");
+ok(/\.ad-ct-kpis/.test(AC) && (+((SJ.match(/SCHEMA_VERSION = "([\d.]+)"/) || [])[1] || 0) >= 55.48), "styles shipped and the schema version was bumped for the new table");
 
 console.log("\nv55.48 calling tracker: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

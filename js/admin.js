@@ -565,7 +565,7 @@
   var ctLocal = function (d) { d = d || new Date(); var p = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); };
   var ctCopy = function (t) { var ok = function () { toast("Number copied"); }, old = function () { var i = document.createElement("textarea"); i.value = t; document.body.appendChild(i); i.select(); try { document.execCommand("copy"); ok(); } catch (e) { toast("Could not copy. Select the number and copy it.", true); } i.remove(); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, old); else old(); };
   var ctSetup = function () {
-    ctDlg("", "Set up Phone Link on Windows", '<ol class="ad-ct-ol"><li>Open Phone Link from Windows Start and pair your phone.</li><li>Turn on Bluetooth on both devices.</li><li>In Phone Link, open Calls and finish the phone\'s calling prompts.</li><li>Keep your phone nearby: calls go out on its SIM.</li><li>For the Dial number shortcut, search for TEL in Windows Default apps and choose Phone Link if Windows lists it.</li></ol><p class="muted">On a phone, Dial number opens the phone\'s own dialler, no setup needed.</p>' +
+    ctDlg("", "Set up Phone Link on Windows", '<ol class="ad-ct-ol"><li>Open Phone Link from Windows Start and pair your phone.</li><li>Turn on Bluetooth on both devices.</li><li>In Phone Link, open Calls and finish the phone\'s calling prompts.</li><li>Keep your phone nearby: calls go out on its SIM.</li><li>So that Call opens Phone Link straight away: Windows Settings, Apps, Default apps, search for TEL and choose Phone Link.</li><li>The first time, Chrome asks to open Phone Link: tick Always allow.</li><li>To record calls, talk through the PC (headset or speakers) and choose a recording folder on this computer once.</li></ol><p class="muted">On a phone, Dial number opens the phone\'s own dialler, no setup needed.</p>' +
       '<div class="btn-row"><a class="btn" href="ms-settings:mobile-devices-addphone-direct">Open Phone Link</a><a class="btn ghost" href="ms-settings:defaultapps">Open Default apps</a><button type="button" class="btn ghost" data-x>Close</button></div>');
   };
   var ctSim = function (x) {
@@ -589,10 +589,12 @@
       if (!j.ok) return toast(j.reason || "Could not open that lead.", true);
       var x = j.lead, again = function () { ctDetails(id); liCalls(); };
       var w = ctDlg("ad-ct-wide", x.name, '<p class="muted">' + esc([x.owner_name, x.industry || x.category, x.locality || x.city, x.id].filter(Boolean).join(" · ")) + '</p><dl class="ad-ct-dl"><dt>Phone</dt><dd>' + (x.dial ? esc(x.dial) : '<span class="muted">Needs phone</span>') + "</dd><dt>Email</dt><dd>" + (x.email ? esc(x.email) : '<span class="muted">None</span>') + "</dd><dt>Last outcome</dt><dd>" + (x.call_status ? '<span class="ad-st ' + ctCls(x.call_status) + '">' + esc(x.call_status) + "</span>" : '<span class="muted">Not called yet</span>') + "</dd><dt>Next follow-up</dt><dd>" + (x.call_follow ? esc(ctDay(x.call_follow)) + ' <button type="button" class="btn sm ghost" data-fx>Close follow-up</button>' : '<span class="muted">None</span>') + "</dd></dl>" +
-        (x.notes ? '<p class="ad-ct-note">' + esc(x.notes) + "</p>" : "") + "<h4>Call history (" + j.calls.length + ")</h4>" +
-        (j.calls.length ? '<ul class="ad-ct-hist">' + j.calls.map(function (c) { return '<li><div><b>' + esc(date(c.at, true)) + '</b> <span class="ad-st ' + ctCls(c.outcome) + '">' + esc(c.outcome) + "</span>" + (c.follow_up ? ' <small class="muted">follow-up ' + esc(ctDay(c.follow_up)) + "</small>" : "") + '<button type="button" class="btn sm ghost" data-del="' + c.id + '" aria-label="Delete this call entry">Delete</button></div>' + (c.note ? "<p>" + esc(c.note) + "</p>" : "") + '<small class="muted">' + esc(c.by_email || "") + "</small></li>"; }).join("") + "</ul>" : '<p class="muted">No calls logged yet.</p>') +
-        '<div class="btn-row"><button type="button" class="btn" data-log>Log call</button>' + (x.dial ? '<button type="button" class="btn ghost" data-sim>Use my SIM</button>' : "") + '<a class="btn ghost" href="#li-lead/' + encodeURIComponent(x.id) + '" data-go>Edit lead</a><button type="button" class="btn ghost" data-x>Close</button></div>');
+        (x.notes ? '<p class="ad-ct-note">' + esc(x.notes) + "</p>" : "") + "<h4>Call history (" + j.calls.length + ")" + (j.talk ? " · talk time " + esc(ctLong(j.talk)) : "") + "</h4>" +
+        (j.calls.length ? '<ul class="ad-ct-hist">' + j.calls.map(function (c) { return '<li><div><b>' + esc(date(c.at, true)) + '</b> <span class="ad-st ' + ctCls(c.outcome) + '">' + esc(c.outcome) + "</span>" + (c.duration ? ' <small class="muted">' + esc(ctDur(c.duration)) + "</small>" : "") + (c.follow_up ? ' <small class="muted">follow-up ' + esc(ctDay(c.follow_up)) + "</small>" : "") + '<button type="button" class="btn sm ghost" data-del="' + c.id + '" aria-label="Delete this call entry">Delete</button></div>' + (c.note ? "<p>" + esc(c.note) + "</p>" : "") + (c.rec_file ? "<div>" + ctRecCell(c) + "</div>" : "") + '<small class="muted">' + esc(c.by_email || "") + "</small></li>"; }).join("") + "</ul>" : '<p class="muted">No calls logged yet.</p>') +
+        '<div class="btn-row">' + (x.dial ? '<button type="button" class="btn" data-callnow>Call</button>' : "") + '<button type="button" class="btn ghost" data-log>Log call by hand</button>' + (x.dial ? '<button type="button" class="btn ghost" data-sim>Use my SIM</button>' : "") + '<a class="btn ghost" href="#li-lead/' + encodeURIComponent(x.id) + '" data-go>Edit lead</a><button type="button" class="btn ghost" data-x>Close</button></div>');
       w.querySelector("[data-log]").onclick = function () { w.close(); ctLog(x, again); };
+      var cn = w.querySelector("[data-callnow]"); if (cn) cn.onclick = function () { w.close(); ctConsole(x, { dial: true, after: again }); };
+      var cb = {}; j.calls.forEach(function (c) { cb[c.id] = c; }); ctWirePlay(w, cb);
       var sm = w.querySelector("[data-sim]"); if (sm) sm.onclick = function () { w.close(); ctSim(x); };
       w.querySelector("[data-go]").onclick = function () { w.close(); };
       var fx = w.querySelector("[data-fx]"); if (fx) fx.onclick = function () { api("li/call-follow/" + encodeURIComponent(id), { follow_up: "" }).then(function (r) { toast(r.ok ? "Follow-up closed" : r.reason, !r.ok); w.close(); again(); }); };
@@ -607,23 +609,228 @@
       b.disabled = true; api("li/call-add", o).then(function (r) { if (!r.ok) { b.disabled = false; msg.className = "cf-status warn"; msg.textContent = r.reason || "Could not save the lead."; return; } w.close(); toast(r.added ? "Lead added" : r.reason, !r.added); CQ.q = r.id; CQ.view = "all"; CQ.phone = ""; delete CQ.outcome; delete CQ.page; liCalls(); });
     };
   };
+  /* ---------- v56.6 Call console: one click dials through Phone Link (tel: link), times the call, records it and logs it ----------
+     FODO never places a call itself: the tel: link hands the number to the PC's calling app (Windows Phone Link -> the person's own phone).
+     Recording: the browser records the PC's call audio (Share system audio) + the microphone, only after the caller confirms that the other
+     person was told; the file is saved with the call in the Call log. */
+  var ctPad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var ctDur = function (s) { s = Math.max(0, Math.round(+s || 0)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ":" + ctPad(m) : m) + ":" + ctPad(x); };
+  var ctLong = function (s) { s = Math.round(+s || 0); if (!s) return "0m"; var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + "h " + m + "m" : m ? m + "m " + (s % 60) + "s" : s + "s"; };
+  var ctDayPlus = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + ctPad(d.getMonth() + 1) + "-" + ctPad(d.getDate()); };
+  var CT_FU = { "No answer": 1, "Callback requested": 1, Interested: 2, "Proposal sent": 3, Connected: 7 };   /* suggested next follow-up (days) */
+  var CT_NOTES = ["Asked for price", "Send details on WhatsApp", "Busy, call later", "Wants a meeting", "Decision maker not available", "Already has an agency"];
+  var ctDial = function (num) { if (!num) return; var a = document.createElement("a"); a.href = "tel:" + num; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); };
+  var ctMime = function () { var L = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/mp4"]; if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return ""; for (var i = 0; i < L.length; i++) if (MediaRecorder.isTypeSupported(L[i])) return L[i]; return ""; };
+  /* records the call: the PC's sound (the other person, through Phone Link) + this microphone, mixed into one audio file */
+  var ctRecorder = function () {
+    var R = { on: false, sys: false, secs: 0 }, mr = null, parts = [], ctx = null, streams = [], t0 = 0, done = null;
+    R.start = function () {
+      var mime = ctMime(); if (!mime || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error("This browser cannot record. Use Chrome or Edge on the computer."));
+      var disp = navigator.mediaDevices.getDisplayMedia ? navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: "include", selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include" }).catch(function () { return null; }) : Promise.resolve(null);
+      return disp.then(function (ds) {
+        if (ds) streams.push(ds); R.sys = !!(ds && ds.getAudioTracks().length);
+        return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (mic) {
+          streams.push(mic); var AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); var dest = ctx.createMediaStreamDestination();
+          ctx.createMediaStreamSource(mic).connect(dest); if (R.sys) ctx.createMediaStreamSource(new MediaStream(ds.getAudioTracks())).connect(dest);
+          mr = new MediaRecorder(dest.stream, { mimeType: mime, audioBitsPerSecond: 32000 }); R.mime = mime; parts = [];
+          mr.ondataavailable = function (e) { if (e.data && e.data.size) parts.push(e.data); };
+          done = new Promise(function (res) { mr.onstop = function () { res(new Blob(parts, { type: mime })); }; });
+          mr.start(5000); R.on = true; t0 = Date.now(); return R;
+        }, function (e) { R.stop(); throw new Error("Microphone permission was not given, so the call cannot be recorded."); });
+      });
+    };
+    R.elapsed = function () { return R.on ? Math.round((Date.now() - t0) / 1000) : R.secs; };
+    R.stop = function () {
+      var p = Promise.resolve(null);
+      if (mr && mr.state !== "inactive") { R.secs = R.elapsed(); try { mr.stop(); } catch (e) {} p = done; }
+      R.on = false; streams.forEach(function (s) { s.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); }); streams = [];
+      if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
+      return p.then(function (b) { if (b) R.blob = b; return R.blob || null; });
+    };
+    return R;
+  };
+  /* recordings are written into a folder on this computer that the caller picks once (Chrome / Edge folder access);
+     the folder is remembered in this browser. Without folder access the file goes to Downloads. Nothing is uploaded. */
+  var ctFS = !!(window.showDirectoryPicker && window.indexedDB);
+  var ctIdb = function (op, val) { return new Promise(function (res) { try { var r = indexedDB.open("fodo-calls", 1); r.onupgradeneeded = function () { r.result.createObjectStore("kv"); }; r.onerror = function () { res(null); };
+    r.onsuccess = function () { try { var tx = r.result.transaction("kv", op === "get" ? "readonly" : "readwrite"), st = tx.objectStore("kv"), q = op === "get" ? st.get("recdir") : st.put(val, "recdir"); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; } catch (e) { res(null); } }; } catch (e) { res(null); } }); };
+  var CTDIR = null, ctDirLoaded = ctFS ? ctIdb("get").then(function (h) { CTDIR = h; return h; }) : Promise.resolve(null);
+  var ctPickDir = function () { return window.showDirectoryPicker({ id: "fodo-call-recordings", mode: "readwrite", startIn: "documents" }).then(function (h) { CTDIR = h; return ctIdb("put", h).then(function () { return h; }); }); };
+  var ctDirOk = function (h, askNow) { var o = { mode: "readwrite" }; if (!h || !h.queryPermission) return Promise.resolve(false); return h.queryPermission(o).then(function (p) { if (p === "granted") return true; if (!askNow) return false; return h.requestPermission(o).then(function (p2) { return p2 === "granted"; }); }, function () { return false; }); };
+  var ctDirLabel = function () { return CTDIR ? CTDIR.name : ctFS ? "Not chosen (files go to Downloads)" : "Downloads (this browser cannot pick a folder)"; };
+  var ctFileName = function (x, blob) { var d = new Date(), ext = /ogg/.test(blob.type) ? "ogg" : /mp4/.test(blob.type) ? "m4a" : "webm", nm = String(x.name || "lead").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "lead";
+    return "FODO-call_" + d.getFullYear() + "-" + ctPad(d.getMonth() + 1) + "-" + ctPad(d.getDate()) + "_" + ctPad(d.getHours()) + "-" + ctPad(d.getMinutes()) + "-" + ctPad(d.getSeconds()) + "_" + nm + (x.dial ? "_" + String(x.dial).replace(/\D/g, "") : "") + "." + ext; };
+  /* writes the file; resolves with where it went */
+  var ctWriteRec = function (blob, name, canUseDir) {
+    if (CTDIR && canUseDir) return CTDIR.getFileHandle(name, { create: true }).then(function (fh) { return fh.createWritable(); }).then(function (ws) { return ws.write(blob).then(function () { return ws.close(); }); }).then(function () { return { where: "folder", folder: CTDIR.name }; });
+    var url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    return Promise.resolve({ where: "downloads" });
+  };
+  /* plays a recording from the folder on this computer */
+  var ctPlay = function (box, c) {
+    var fail = function (t) { box.innerHTML = '<span class="cf-status warn">' + esc(t) + "</span>"; };
+    if (!CTDIR) { box.innerHTML = '<span class="muted">' + esc(c.rec_file) + '</span> <button type="button" class="btn sm ghost" data-pickdir>Choose recording folder</button>'; box.querySelector("[data-pickdir]").onclick = function () { ctPickDir().then(function () { ctPlay(box, c); }, function () {}); }; return; }
+    ctDirOk(CTDIR, true).then(function (ok) {
+      if (!ok) return fail("Allow access to the folder " + CTDIR.name + " to play recordings.");
+      return CTDIR.getFileHandle(c.rec_file).then(function (fh) { return fh.getFile(); }).then(function (f) {
+        var url = URL.createObjectURL(f); box.innerHTML = '<audio controls preload="metadata" class="ad-ct-audio"></audio><small class="muted ad-li-sub">' + esc(CTDIR.name + " / " + c.rec_file) + "</small>";
+        var au = box.querySelector("audio"); au.src = url;
+        au.addEventListener("loadedmetadata", function fix() { au.removeEventListener("loadedmetadata", fix); if (au.duration === Infinity) { au.currentTime = 1e7; au.addEventListener("timeupdate", function once() { au.removeEventListener("timeupdate", once); au.currentTime = 0; }); } });   /* browser recordings carry no length until read through */
+        au.play().catch(function () {});
+      }, function () { fail(c.rec_file + " is not in the folder " + CTDIR.name + ". It may be on another computer, in Downloads or moved."); });
+    });
+  };
+  var ctRecCell = function (c) { return c.rec_file ? '<span class="ad-ct-rec"><button type="button" class="btn sm ghost" data-play="' + c.id + '" title="' + esc(c.rec_file) + '" aria-label="Play the recording of this call">▶ Play' + (c.rec_secs ? " " + esc(ctDur(c.rec_secs)) : "") + "</button></span>" : '<span class="muted">None</span>'; };
+  var ctWirePlay = function (root, byId) { $$("[data-play]", root).forEach(function (b) { b.onclick = function () { ctPlay(b.parentNode, byId[b.dataset.play]); }; }); };
+  /* the console */
+  var ctConsole = function (x, opts) {
+    opts = opts || {}; var live = false, ended = false, t0 = 0, secs = 0, tick = null, rec = null, outcome = "", fuTouched = false, saving = false;
+    var callNo = (x.calls || 0) + 1, prev = '<div id="cc-prev" class="ad-cc-prev"><span class="muted">Loading earlier calls…</span></div>';
+    var w = ctDlg("ad-ct-wide ad-cc", "Call · " + x.name,
+      '<p class="muted">' + esc([x.owner_name, x.industry || x.category, x.locality || x.city].filter(Boolean).join(" · ")) + '</p>' +
+      '<div class="ad-cc-top"><div><p class="ad-ct-num">' + esc(x.dial || "No number") + '</p><p class="ad-cc-badges"><span class="ad-st">Call #' + callNo + "</span>" + (x.call_status ? ' <span class="ad-st ' + ctCls(x.call_status) + '">Last: ' + esc(x.call_status) + "</span>" : "") + (x.due ? ' <span class="ad-st bad">Follow-up due</span>' : "") + (opts.why ? ' <span class="ad-st">' + esc(opts.why) + "</span>" : "") + '</p></div>' +
+      '<div class="ad-cc-timer" aria-live="polite"><b id="cc-time">0:00</b><span id="cc-state">Ready</span></div></div>' +
+      '<div class="btn-row ad-cc-ctl"><button type="button" class="btn" id="cc-call">' + (opts.dialed ? "Call again" : "Call now") + '</button><button type="button" class="btn ghost" id="cc-end" disabled>End call</button><button type="button" class="btn ghost" id="cc-copy">Copy number</button>' + (x.wa ? '<a class="btn ghost" href="https://wa.me/' + esc(x.wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") + '</div>' +
+      '<p class="muted ad-ct-hint" id="cc-hint">The call goes out from your phone through Windows Phone Link. Talk through the PC (headset or speakers) so the call can be recorded.</p>' +
+      '<fieldset class="ad-cc-rec"><legend>Recording</legend><label class="ad-cc-chk"><input type="checkbox" id="cc-consent"> I have told the other person that this call is being recorded.</label>' +
+      '<div class="btn-row"><button type="button" class="btn ghost" id="cc-rec" disabled>● Record call</button><span id="cc-recst" class="muted" aria-live="polite"></span></div>' +
+      '<p class="ad-cc-dir">Saved on this computer in: <b id="cc-dir">' + esc(ctDirLabel()) + '</b>' + (ctFS ? ' <button type="button" class="btn sm ghost" id="cc-pickdir">' + (CTDIR ? "Change folder" : "Choose folder") + "</button>" : "") + '</p>' +
+      '<p class="muted ad-ct-hint">When Chrome asks what to share, choose <b>Entire screen</b> and turn on <b>Also share system audio</b>, so the other person\'s voice is recorded too. Only sound is recorded, never the screen. The file stays on this computer: FODO keeps only its name with the call.</p></fieldset>' +
+      '<h4>Outcome</h4><div class="chips ad-cc-out" role="group" aria-label="Call outcome">' + CT_OUT.map(function (o, i) { return '<button type="button" class="chip" data-out="' + esc(o) + '" aria-pressed="false" title="Key ' + (i + 1) + '">' + esc(o) + "</button>"; }).join("") + "</div>" +
+      '<label>Call notes<textarea class="ad-in" id="cc-note" rows="3" maxlength="2000" placeholder="What was said, what they need"></textarea></label><div class="chips ad-cc-qn">' + CT_NOTES.map(function (t) { return '<button type="button" class="chip" data-qn="' + esc(t) + '">+ ' + esc(t) + "</button>"; }).join("") + "</div>" +
+      '<h4>Next follow-up</h4><div class="ad-cc-fu"><div class="chips">' + [["1", "Tomorrow"], ["3", "In 3 days"], ["7", "Next week"], ["", "None"]].map(function (f) { return '<button type="button" class="chip" data-fu="' + f[0] + '">' + f[1] + "</button>"; }).join("") + '</div><input type="date" class="ad-in" id="cc-fu" aria-label="Next follow-up date" value="' + esc(x.call_follow || "") + '"></div>' +
+      '<label class="ad-cc-len">Call length (minutes:seconds)<input class="ad-in" id="cc-len" inputmode="numeric" placeholder="0:00" pattern="\\d{1,3}:\\d{2}"></label>' +
+      '<h4>Earlier calls</h4>' + prev +
+      '<p class="cf-status" id="cc-msg" role="status"></p><div class="btn-row"><button type="button" class="btn" id="cc-save">Save call</button><button type="button" class="btn ghost" id="cc-next">Save &amp; next lead</button><button type="button" class="btn ghost" id="cc-cancel">Cancel</button></div>' +
+      '<p class="muted ad-ct-hint">Keys: 1 to 8 choose the outcome · R record · E end call · Ctrl + Enter save.</p>');
+    var $w = function (s) { return w.querySelector(s); }, msg = $w("#cc-msg"), timeEl = $w("#cc-time"), stEl = $w("#cc-state"), recBtn = $w("#cc-rec"), recSt = $w("#cc-recst");
+    var paint = function () { var s = live ? Math.round((Date.now() - t0) / 1000) : secs; timeEl.textContent = ctDur(s); if (rec && rec.on) recSt.textContent = "● Recording " + ctDur(rec.elapsed()) + (rec.sys ? "" : " · your voice only"); };
+    var startCall = function () {
+      if (!x.dial) { toast("This lead has no phone number.", true); return; }
+      ctDial(x.dial); if (!live) { live = true; ended = false; t0 = Date.now() - secs * 1000; clearInterval(tick); tick = setInterval(paint, 1000); }
+      stEl.textContent = "On call"; $w("#cc-end").disabled = false; $w("#cc-call").textContent = "Call again"; paint();
+    };
+    var endCall = function () {
+      if (live) { secs = Math.round((Date.now() - t0) / 1000); live = false; clearInterval(tick); tick = null; }
+      ended = true; stEl.textContent = "Call ended"; $w("#cc-end").disabled = true; $w("#cc-len").value = ctDur(secs); paint();
+      if (rec && rec.on) stopRec();
+    };
+    var stopRec = function () { recBtn.disabled = true; return rec.stop().then(function (b) { recBtn.disabled = !$w("#cc-consent").checked; recBtn.textContent = "● Record again"; recBtn.classList.remove("on"); recSt.textContent = b ? "Recorded " + ctDur(rec.secs) + (rec.sys ? "" : " (your voice only)") + " · saved with the call" : ""; return b; }); };
+    var startRec = function () {
+      if (!$w("#cc-consent").checked) { msg.className = "cf-status warn"; msg.textContent = "Tell the other person the call is recorded, then tick the box."; return; }
+      rec = ctRecorder(); recBtn.disabled = true; recSt.textContent = "Choose Entire screen and turn on system audio…";
+      rec.start().then(function () { recBtn.disabled = false; recBtn.textContent = "■ Stop recording"; recBtn.classList.add("on"); if (!live && !ended) startTimerOnly(); paint();
+        if (!rec.sys) { msg.className = "cf-status warn"; msg.textContent = "System audio was not shared, so only your voice is recorded. To record both sides, stop and start again, pick Entire screen and turn on system audio."; } else { msg.textContent = ""; } },
+      function (e) { rec = null; recBtn.disabled = false; recSt.textContent = ""; msg.className = "cf-status warn"; msg.textContent = e.message; });
+    };
+    var startTimerOnly = function () { live = true; t0 = Date.now() - secs * 1000; clearInterval(tick); tick = setInterval(paint, 1000); stEl.textContent = "On call"; $w("#cc-end").disabled = false; };
+    var pick = function (o) { outcome = o; $$("[data-out]", w).forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.out === o)); }); if (!fuTouched) { var n = CT_FU[o]; $w("#cc-fu").value = n ? ctDayPlus(n) : ""; } msg.textContent = ""; };
+    var lenSecs = function () { var v = $w("#cc-len").value.trim(); if (!v) return live ? Math.round((Date.now() - t0) / 1000) : (secs || null); var m = v.match(/^(\d{1,3}):(\d{1,2})$/) || v.match(/^(\d{1,3})$/); if (!m) return NaN; return m[2] != null ? +m[1] * 60 + +m[2] : +m[1] * 60; };
+    var close0 = w.close; var shut = function () { clearInterval(tick); document.removeEventListener("keydown", keys, true); close0(); };
+    w.close = function () { if (saving) return; if (!live && !(rec && rec.on)) return shut(); ask({ title: "Close without saving?", text: "The call timer" + (rec && rec.on ? " and the recording" : "") + " will be lost.", ok: "Close", danger: true }).then(function (v) { if (!v) return; if (rec && rec.on) rec.stop(); shut(); }); };
+    $$("[data-x]", w).forEach(function (b) { b.onclick = w.close; }); w.onkeydown = function (e) { if (e.key === "Escape") { e.preventDefault(); w.close(); } };
+    var keys = function (e) {
+      if (!document.body.contains(w)) return document.removeEventListener("keydown", keys, true);
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); save(false); return; }
+      var tg = e.target && e.target.tagName; if (tg === "TEXTAREA" || tg === "INPUT" || tg === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[1-8]$/.test(e.key) && CT_OUT[+e.key - 1]) { pick(CT_OUT[+e.key - 1]); e.preventDefault(); }
+      else if (e.key === "r" || e.key === "R") { if (!recBtn.disabled) recBtn.click(); e.preventDefault(); }
+      else if (e.key === "e" || e.key === "E") { if (live) endCall(); e.preventDefault(); }
+    };
+    document.addEventListener("keydown", keys, true);
+    $w("#cc-call").onclick = startCall; $w("#cc-end").onclick = endCall; $w("#cc-copy").onclick = function () { ctCopy(x.dial); };
+    $w("#cc-consent").onchange = function () { if (!(rec && rec.on)) recBtn.disabled = !this.checked; };
+    recBtn.onclick = function () { if (rec && rec.on) stopRec(); else startRec(); };
+    $$("[data-out]", w).forEach(function (b) { b.onclick = function () { pick(b.dataset.out); }; });
+    $$("[data-qn]", w).forEach(function (b) { b.onclick = function () { var t = $w("#cc-note"); t.value = (t.value.trim() ? t.value.trim() + ". " : "") + b.dataset.qn; t.focus(); }; });
+    $$("[data-fu]", w).forEach(function (b) { b.onclick = function () { fuTouched = true; $w("#cc-fu").value = b.dataset.fu ? ctDayPlus(+b.dataset.fu) : ""; }; });
+    $w("#cc-fu").onchange = function () { fuTouched = true; };
+    var pd = $w("#cc-pickdir"); if (pd) pd.onclick = function () { ctPickDir().then(function () { $w("#cc-dir").textContent = ctDirLabel(); pd.textContent = "Change folder"; }, function () {}); };
+    ctDirLoaded.then(function () { var el = $w("#cc-dir"); if (el) el.textContent = ctDirLabel(); if (pd && CTDIR) pd.textContent = "Change folder"; });
+    if (!x.dial) { $w("#cc-call").disabled = true; $w("#cc-hint").textContent = "This lead has no phone number. Add one with Edit lead first."; }
+    api("li/call-history/" + encodeURIComponent(x.id)).then(function (j) {
+      var box = $w("#cc-prev"); if (!box) return; if (!j.ok) { box.innerHTML = '<span class="muted">Could not load earlier calls.</span>'; return; }
+      callNo = j.calls.length + 1; var bd = w.querySelector(".ad-cc-badges .ad-st"); if (bd) bd.textContent = "Call #" + callNo;
+      box.innerHTML = (j.calls.length ? '<p class="muted">' + j.calls.length + " call" + (j.calls.length === 1 ? "" : "s") + " · total talk time " + esc(ctLong(j.talk)) + '</p><ul class="ad-ct-hist">' + j.calls.slice(0, 3).map(function (c) { return '<li><div><b>' + esc(date(c.at, true)) + '</b> <span class="ad-st ' + ctCls(c.outcome) + '">' + esc(c.outcome) + "</span>" + (c.duration ? ' <small class="muted">' + esc(ctDur(c.duration)) + "</small>" : "") + "</div>" + (c.note ? "<p>" + esc(c.note) + "</p>" : "") + "</li>"; }).join("") + "</ul>" : '<p class="muted">First call to this lead.</p>') + (j.lead.notes ? '<p class="ad-ct-note">' + esc(j.lead.notes) + "</p>" : "");
+    });
+    var save = function (goNext) {
+      if (saving) return; if (!outcome) { msg.className = "cf-status warn"; msg.textContent = "Choose the call outcome (keys 1 to 8)."; return; }
+      var len = lenSecs(); if (len !== null && isNaN(len)) { msg.className = "cf-status warn"; msg.textContent = "Type the call length as minutes:seconds, for example 4:30."; return; }
+      saving = true; $w("#cc-save").disabled = $w("#cc-next").disabled = true; msg.className = "cf-status"; msg.textContent = "Saving…";
+      if (live) { secs = Math.round((Date.now() - t0) / 1000); live = false; clearInterval(tick); }
+      var hasRec = !!(rec && (rec.on || rec.blob)), permP = hasRec && CTDIR ? ctDirOk(CTDIR, true) : Promise.resolve(false);   /* asked now, while the click still counts */
+      var recP = rec && rec.on ? stopRec() : Promise.resolve(rec && rec.blob || null);
+      Promise.all([recP, permP]).then(function (pr) { var blob = pr[0], canDir = pr[1];
+        return api("li/call/" + encodeURIComponent(x.id), { outcome: outcome, note: $w("#cc-note").value, follow_up: $w("#cc-fu").value, duration: len == null ? null : len, started_at: t0 ? new Date(t0).toISOString() : "", dialed: x.dial || "" }).then(function (r) {
+          if (!r.ok) throw new Error(r.reason || "Could not save the call.");
+          if (!blob || !blob.size) return r;
+          msg.textContent = "Saving the recording on this computer…"; var name = ctFileName(x, blob);
+          return ctWriteRec(blob, name, canDir).then(function (where) {
+            toast(where.where === "folder" ? "Recording saved in " + where.folder : "Recording saved in Downloads", false);
+            return api("li/call-rec/" + encodeURIComponent(r.call_id), { file: name, bytes: blob.size, mime: blob.type, secs: rec.secs }).then(function () { return r; });
+          }, function (e) { toast("Call saved, but the recording file could not be written: " + (e.message || e), true); return r; });
+        });
+      }).then(function () {
+        saving = false; shut(); toast("Call saved: " + outcome + (len ? " · " + ctDur(len) : ""));
+        if (goNext) { var skip = (opts.skip || []).concat([x.id]); api("li/call-next?skip=" + encodeURIComponent(skip.slice(-50).join(","))).then(function (n) { if (n.ok && n.lead) ctConsole(n.lead, { why: n.why, skip: skip }); else { toast(n.ok ? "No more leads to call. Nice work." : n.reason, !n.ok); } (opts.after || liCalls)(); }); }
+        else (opts.after || liCalls)();
+      }, function (e) { saving = false; $w("#cc-save").disabled = $w("#cc-next").disabled = false; msg.className = "cf-status warn"; msg.textContent = e.message; });
+    };
+    $w("#cc-save").onclick = function () { save(false); }; $w("#cc-next").onclick = function () { save(true); }; $w("#cc-cancel").onclick = w.close;
+    if (opts.dial && x.dial) startCall();
+    return w;
+  };
+  /* Call log: every call with who was called, how long, the outcome and the recording */
+  var CL = { range: "7d" };
+  var liCallLog = function () {
+    var q = CL; ctDirLoaded.then(function () { return api("li/call-log?" + lqs(q)).then(function (j) {
+      var shell = function (inner) { return head("Calling tracker", "Every call with the lead, how long it lasted, the outcome and the recording.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button>' + (ctFS ? ' <button type="button" class="btn sm ghost" id="cl-dir">Recording folder: ' + esc(CTDIR ? CTDIR.name : "choose") + "</button>" : "") + ' <button type="button" class="btn sm" id="ct-nextlead">Call next lead</button>') + lnav("li-calls") +
+        '<div class="chips ad-li-stg" role="tablist"><button type="button" class="chip" data-cv="all" aria-pressed="false">All leads</button><button type="button" class="chip" data-cv="due" aria-pressed="false">Due follow-ups</button><button type="button" class="chip" data-cv="log" aria-pressed="true">Call log</button></div>' + inner; };
+      if (!j.ok) { $("#ad-view").innerHTML = shell('<div class="panel ad-card"><p class="cf-status warn">' + esc(j.reason || "Could not load the call log.") + "</p></div>"); wireTop(); return; }
+      if (j.outcomes && j.outcomes.length) CT_OUT = j.outcomes; var S = j.stats || {}, n = function (v) { return Number(v || 0).toLocaleString("en-IN"); }, o = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (v === (cur || "") ? " selected" : "") + ">" + esc(l) + "</option>"; }, byId = {};
+      (j.calls || []).forEach(function (c) { byId[c.id] = c; });
+      $("#ad-view").innerHTML = shell('<div class="ad-kpis ad-ct-kpis ad-cl-kpis">' + K(n(S.calls), "Calls", n(S.leads) + " leads") + K(S.rate + "%", "Reached", n(S.reached) + " conversations", S.rate >= 40 ? "ok" : "") + K(esc(ctLong(S.talk)), "Talk time") + K(esc(ctDur(S.avg)), "Average call") + K(n(S.recs), "Recordings") + "</div>" +
+        '<div class="ad-li-filt"><input id="cl-q" class="ad-in" placeholder="Search lead, contact, number or notes" aria-label="Search calls" value="' + esc(q.q || "") + '"><select id="cl-range" class="ad-in" aria-label="Period">' + o("today", "Today", q.range) + o("7d", "Last 7 days", q.range) + o("30d", "Last 30 days", q.range) + o("all", "All time", q.range) + '</select><select id="cl-out" class="ad-in" aria-label="Outcome">' + o("", "All outcomes", q.outcome) + (j.outcomes || []).map(function (v) { return o(v, v, q.outcome); }).join("") + '</select><select id="cl-by" class="ad-in" aria-label="Called by">' + o("", "Everyone", q.by) + (j.by || []).map(function (v) { return o(v, v, q.by); }).join("") + '</select><label class="ad-cc-chk"><input type="checkbox" id="cl-rec"' + (q.rec === "1" ? " checked" : "") + "> With recording</label></div>" +
+        '<p class="muted ad-ct-count">' + n(j.total) + " call" + (j.total === 1 ? "" : "s") + (j.pages > 1 ? " · page " + j.page + " of " + j.pages : "") + "</p>" +
+        '<div class="ad-table ad-ct-table ad-cl-table"><table><thead><tr><th>When</th><th>Lead</th><th>Number</th><th>Length</th><th>Outcome</th><th>Notes</th><th>Recording</th></tr></thead><tbody>' +
+        (j.calls.length ? j.calls.map(function (c) {
+          return '<tr><td data-l="When">' + esc(date(c.at, true)) + '<small class="muted ad-li-sub">' + esc(c.by_email || "") + '</small></td><td data-l="Lead"><button type="button" class="ad-ct-name" data-det="' + esc(c.business_id) + '">' + esc(c.name || c.business_id) + '</button><small class="muted ad-li-sub">' + esc([c.owner_name, c.city].filter(Boolean).join(" · ")) + (c.lead_calls ? " · " + c.lead_calls + " call" + (c.lead_calls === 1 ? "" : "s") + " in all" : "") + '</small></td><td data-l="Number">' + (c.dial ? esc(c.dial) : '<span class="muted">No number</span>') + '</td><td data-l="Length">' + (c.duration ? esc(ctDur(c.duration)) : '<span class="muted">Not timed</span>') + '</td><td data-l="Outcome"><span class="ad-st ' + ctCls(c.outcome) + '">' + esc(c.outcome) + "</span>" + (c.follow_up ? '<small class="muted ad-li-sub">follow-up ' + esc(ctDay(c.follow_up)) + "</small>" : "") + '</td><td data-l="Notes" class="ad-cl-note">' + (c.note ? esc(c.note) : '<span class="muted">No notes</span>') + '</td><td data-l="Recording">' + ctRecCell(c) + (c.dial ? ' <button type="button" class="btn sm ghost" data-recall="' + c.id + '">Call again</button>' : "") + "</td></tr>";
+        }).join("") : '<tr><td colspan="7" class="muted">No calls in this period. Press Call on a lead to start.</td></tr>') + "</tbody></table></div>" + (j.pages > 1 ? lpager(j) : ""));
+      wireTop();
+      var set = function () { q.q = $("#cl-q").value.trim(); q.range = $("#cl-range").value; q.outcome = $("#cl-out").value; q.by = $("#cl-by").value; q.rec = $("#cl-rec").checked ? "1" : ""; delete q.page; liCallLog(); };
+      $("#cl-range").onchange = $("#cl-out").onchange = $("#cl-by").onchange = $("#cl-rec").onchange = set; $("#cl-q").onkeydown = function (e) { if (e.key === "Enter") set(); };
+      $$("#ad-view [data-pg]").forEach(function (b) { b.onclick = function () { q.page = String(b.dataset.pg); liCallLog(); window.scrollTo(0, 0); }; });
+      var pg = $("#lq-pg"); if (pg) pg.onchange = function () { q.page = pg.value; liCallLog(); window.scrollTo(0, 0); };
+      $$("#ad-view [data-det]").forEach(function (b) { b.onclick = function () { ctDetails(b.dataset.det); }; });
+      $$("#ad-view [data-recall]").forEach(function (b) { b.onclick = function () { var c = byId[b.dataset.recall]; api("li/call-history/" + encodeURIComponent(c.business_id)).then(function (h) { if (!h.ok) return toast(h.reason || "Could not open that lead.", true); ctConsole(h.lead, { after: liCallLog }); }); }; });
+      ctWirePlay($("#ad-view"), byId);
+    }); });
+    function wireTop() {
+      $$("#ad-view [data-cv]").forEach(function (b) { b.onclick = function () { CQ.view = b.dataset.cv; delete CQ.page; liCalls(); }; });
+      var st = $("#ct-setup"); if (st) st.onclick = ctSetup;
+      var nx = $("#ct-nextlead"); if (nx) nx.onclick = ctNextLead;
+      var dr = $("#cl-dir"); if (dr) dr.onclick = function () { ctPickDir().then(function (h) { dr.textContent = "Recording folder: " + h.name; toast("Recordings will be saved in " + h.name); }, function () {}); };
+    }
+  };
+  var ctNextLead = function () { api("li/call-next").then(function (n) { if (!n.ok) return toast(n.reason || "Could not find the next lead.", true); if (!n.lead) return toast("No leads left to call: no follow-ups due and every lead with a phone has been called."); ctConsole(n.lead, { why: n.why, skip: [] }); }); };
   var CT_OUT = [];
   function liCalls() {
     if (liGate("Calling tracker")) return;
+    if (CQ.view === "log") return liCallLog();
     var q = CQ;
     api("li/calls?" + lqs(q)).then(function (j) {
       if (!j.ok) { $("#ad-view").innerHTML = head("Calling tracker", "") + lnav("li-calls") + '<div class="panel ad-card"><p class="cf-status warn">' + esc(j.reason || "Could not load the calling list.") + "</p></div>"; return; }
       CT_OUT = j.outcomes || []; var L = j.leads || [], S = j.stats || {}, n = function (v) { return Number(v || 0).toLocaleString("en-IN"); }, byId = {}; L.forEach(function (x) { byId[x.id] = x; });
       var o = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (v === (cur || "") ? " selected" : "") + ">" + esc(l) + "</option>"; };
-      $("#ad-view").innerHTML = head("Calling tracker", "Call leads from your own SIM, log every call and never miss a follow-up. It uses the same leads as Leads &amp; clients, and the whole team sees the same call history.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button> <button type="button" class="btn sm ghost" id="ct-exp">Export calls CSV</button> <button type="button" class="btn sm ghost" id="ct-imp">Import Excel / CSV</button> <button type="button" class="btn sm" id="ct-add">+ Add lead</button>') + lnav("li-calls") +
+      $("#ad-view").innerHTML = head("Calling tracker", "Call leads from your own SIM, log every call and never miss a follow-up. It uses the same leads as Leads &amp; clients, and the whole team sees the same call history.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button> <button type="button" class="btn sm" id="ct-nextlead">Call next lead</button> <button type="button" class="btn sm ghost" id="ct-exp">Export calls CSV</button> <button type="button" class="btn sm ghost" id="ct-imp">Import Excel / CSV</button> <button type="button" class="btn sm" id="ct-add">+ Add lead</button>') + lnav("li-calls") +
         '<div class="ad-kpis ad-ct-kpis">' + K(n(S.leads), "Total leads") + K(n(S.today), "Calls today") + K(n(S.due), "Follow-ups due", "", S.due ? "bad" : "") + K(n(S.won), "Won leads", "", "ok") + '</div><div id="ct-impbox"></div>' +
-        '<div class="chips ad-li-stg" role="tablist"><button type="button" class="chip" data-cv="all" aria-pressed="' + (q.view !== "due") + '">All leads</button><button type="button" class="chip" data-cv="due" aria-pressed="' + (q.view === "due") + '">Due follow-ups <b>' + n(S.due) + "</b></button></div>" +
+        '<div class="chips ad-li-stg" role="tablist"><button type="button" class="chip" data-cv="all" aria-pressed="' + (q.view !== "due") + '">All leads</button><button type="button" class="chip" data-cv="due" aria-pressed="' + (q.view === "due") + '">Due follow-ups <b>' + n(S.due) + '</b></button><button type="button" class="chip" data-cv="log" aria-pressed="false">Call log</button></div>' +
         '<div class="ad-li-filt"><input id="ct-q" class="ad-in" placeholder="Search name, contact, phone, city, ID" aria-label="Search leads" value="' + esc(q.q || "") + '"><select id="ct-outcome" class="ad-in" aria-label="Lead status">' + o("", "All statuses", q.outcome) + o("none", "Not called yet", q.outcome) + CT_OUT.map(function (v) { return o(v, v, q.outcome); }).join("") + '</select><select id="ct-phone" class="ad-in" aria-label="Phone availability">' + o("", "All phone statuses", q.phone) + o("has", "Has phone", q.phone) + o("none", "Needs phone", q.phone) + "</select>" + (q.q || q.outcome || q.phone !== "has" ? '<button type="button" class="btn sm ghost" id="ct-clear">Reset</button>' : "") + "</div>" +
         '<p class="muted ad-ct-count">' + n(j.total) + " lead" + (j.total === 1 ? "" : "s") + (j.pages > 1 ? " · page " + j.page + " of " + j.pages : "") + "</p>" +
         '<div class="ad-table ad-ct-table"><table><thead><tr><th>Lead</th><th>Phone</th><th>Status</th><th>Next follow-up</th><th>Actions</th></tr></thead><tbody>' +
         (L.length ? L.map(function (x) {
           return '<tr><td><button type="button" class="ad-ct-name" data-det="' + esc(x.id) + '">' + esc(x.name) + '</button><small class="muted ad-li-sub">' + esc([x.owner_name, x.locality || x.city, x.industry || x.category].filter(Boolean).join(" · ")) + '</small></td><td data-l="Phone">' + (x.dial ? esc(x.dial) : '<span class="muted">Needs phone</span>') + '</td><td data-l="Status">' + (x.call_status ? '<span class="ad-st ' + ctCls(x.call_status) + '">' + esc(x.call_status) + '</span><small class="muted ad-li-sub">' + x.calls + " call" + (x.calls === 1 ? "" : "s") + " · last " + esc(date(x.call_last)) + "</small>" : '<span class="muted">Not called yet</span>') + '</td><td data-l="Next follow-up">' + (x.call_follow ? '<span class="' + (x.due ? "ad-ct-due" : "") + '">' + esc(ctDay(x.call_follow)) + (x.due ? (x.call_follow < j.today ? " · overdue" : " · today") : "") + "</span>" : '<span class="muted">None</span>') + '</td><td data-l="Actions"><span class="ad-ct-acts">' +
-            (x.dial ? '<button type="button" class="btn sm" data-sim="' + esc(x.id) + '">Use my SIM</button>' : "") + '<button type="button" class="btn sm ghost" data-log="' + esc(x.id) + '">Log call</button>' + (x.wa ? '<a class="btn sm ghost" href="https://wa.me/' + esc(x.wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") + (x.email ? '<a class="btn sm ghost" href="mailto:' + esc(x.email) + '">Email</a>' : "") + '<button type="button" class="btn sm ghost" data-det="' + esc(x.id) + '">Details</button></span></td></tr>';
+            (x.dial ? '<button type="button" class="btn sm" data-call="' + esc(x.id) + '" aria-label="Call ' + esc(x.name) + ' through Phone Link">Call</button>' : "") + '<button type="button" class="btn sm ghost" data-log="' + esc(x.id) + '">Log call</button>' + (x.wa ? '<a class="btn sm ghost" href="https://wa.me/' + esc(x.wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") + (x.email ? '<a class="btn sm ghost" href="mailto:' + esc(x.email) + '">Email</a>' : "") + '<button type="button" class="btn sm ghost" data-det="' + esc(x.id) + '">Details</button></span></td></tr>';
         }).join("") : '<tr><td colspan="5" class="muted">' + (q.view === "due" ? "No follow-ups are due. Set a next follow-up date when you log a call." : "No leads match. Change the filters, add a lead or import a sheet.") + "</td></tr>") + "</tbody></table></div>" + (j.pages > 1 ? lpager(j) : "");
       var set = function () { q.q = $("#ct-q").value.trim(); q.outcome = $("#ct-outcome").value; q.phone = $("#ct-phone").value; delete q.page; liCalls(); };
       $("#ct-outcome").onchange = $("#ct-phone").onchange = set; $("#ct-q").onkeydown = function (e) { if (e.key === "Enter") set(); };
@@ -631,12 +838,12 @@
       $$("#ad-view [data-cv]").forEach(function (b) { b.onclick = function () { q.view = b.dataset.cv; delete q.page; liCalls(); }; });
       $$("#ad-view [data-pg]").forEach(function (b) { b.onclick = function () { q.page = String(b.dataset.pg); liCalls(); window.scrollTo(0, 0); }; });
       var pg = $("#lq-pg"); if (pg) pg.onchange = function () { q.page = pg.value; liCalls(); window.scrollTo(0, 0); };
-      $$("#ad-view [data-sim]").forEach(function (b) { b.onclick = function () { ctSim(byId[b.dataset.sim]); }; });
+      $$("#ad-view [data-call]").forEach(function (b) { b.onclick = function () { ctConsole(byId[b.dataset.call], { dial: true }); }; });
       $$("#ad-view [data-log]").forEach(function (b) { b.onclick = function () { ctLog(byId[b.dataset.log]); }; });
       $$("#ad-view [data-det]").forEach(function (b) { b.onclick = function () { ctDetails(b.dataset.det); }; });
-      $("#ct-setup").onclick = ctSetup; $("#ct-add").onclick = ctAdd;
+      $("#ct-setup").onclick = ctSetup; $("#ct-add").onclick = ctAdd; $("#ct-nextlead").onclick = ctNextLead;
       $("#ct-imp").onclick = function () { liImport($("#ct-impbox"), liCalls); };
-      $("#ct-exp").onclick = function () { api("li/calls-export").then(function (r) { if (!r.ok) return toast(r.reason || "Could not export.", true); if (!r.rows.length) return toast("No calls logged yet."); csv([["Date and time", "Lead ID", "Business", "Contact", "Phone", "City", "Outcome", "Notes", "Next follow-up", "Logged by"]].concat(r.rows.map(function (c) { return [c.at, c.id, c.name, c.owner_name, c.phone, c.city, c.outcome, c.note, c.follow_up, c.by_email]; })), "fodo-calls.csv"); }); };
+      $("#ct-exp").onclick = function () { api("li/calls-export").then(function (r) { if (!r.ok) return toast(r.reason || "Could not export.", true); if (!r.rows.length) return toast("No calls logged yet."); csv([["Date and time", "Lead ID", "Business", "Contact", "Phone", "City", "Outcome", "Length", "Notes", "Next follow-up", "Logged by", "Recording file"]].concat(r.rows.map(function (c) { return [c.at, c.id, c.name, c.owner_name, c.phone, c.city, c.outcome, c.duration ? ctDur(c.duration) : "", c.note, c.follow_up, c.by_email, c.rec_file || ""]; })), "fodo-calls.csv"); }); };
     });
   }
   function liGate(title) { if (ME && !owner()) { $("#ad-view").innerHTML = head(title, "") + '<div class="panel ad-card"><p class="cf-status warn">Only FODO owners and Full-control admins can open Lead Intelligence.</p></div>'; return true; } return false; }

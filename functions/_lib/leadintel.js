@@ -94,6 +94,10 @@ const MIG = ["ALTER TABLE li_businesses ADD COLUMN email_check TEXT", "ALTER TAB
   "CREATE TABLE IF NOT EXISTS li_calls (id INTEGER PRIMARY KEY AUTOINCREMENT, business_id TEXT, at TEXT, outcome TEXT, note TEXT, follow_up TEXT, by_email TEXT, created_at TEXT)",
   "CREATE INDEX IF NOT EXISTS li_calls_biz ON li_calls(business_id, at)", "CREATE INDEX IF NOT EXISTS li_calls_at ON li_calls(at)",
   "ALTER TABLE li_businesses ADD COLUMN call_status TEXT", "ALTER TABLE li_businesses ADD COLUMN call_follow TEXT", "ALTER TABLE li_businesses ADD COLUMN call_last TEXT", "ALTER TABLE li_businesses ADD COLUMN calls INTEGER DEFAULT 0",
+  /* v56.6 call console: talk time, when the call started, the number dialled and the recording's file name (the audio itself stays on the caller's own computer) */
+  "ALTER TABLE li_calls ADD COLUMN duration INTEGER", "ALTER TABLE li_calls ADD COLUMN started_at TEXT", "ALTER TABLE li_calls ADD COLUMN dialed TEXT",
+  "ALTER TABLE li_calls ADD COLUMN rec_file TEXT", "ALTER TABLE li_calls ADD COLUMN rec_bytes INTEGER", "ALTER TABLE li_calls ADD COLUMN rec_mime TEXT", "ALTER TABLE li_calls ADD COLUMN rec_secs INTEGER",
+  "CREATE INDEX IF NOT EXISTS li_calls_out ON li_calls(outcome, at)",
   "CREATE INDEX IF NOT EXISTS li_biz_follow ON li_businesses(call_follow)", "CREATE INDEX IF NOT EXISTS li_biz_callst ON li_businesses(archived, call_status)", "CREATE INDEX IF NOT EXISTS li_biz_arch_new ON li_businesses(archived, created_at)"];
 export async function ldb(env) {
   const d = await adb(env); if (!d) throw err("Database not connected.", 503);
@@ -1471,10 +1475,11 @@ export async function callList(env, q) {
   rows.forEach((r) => { r.dial = dialNumber(r.phone || r.whatsapp); r.wa = waNumber(r.whatsapp || r.phone); r.due = !!(r.call_follow && r.call_follow <= today); });
   return { leads: rows, total, page, pages: Math.max(1, Math.ceil(total / per)), per, stats, outcomes: CALL_OUTCOMES, today };
 }
+const CALL_ROW = "id, at, outcome, note, follow_up, by_email, COALESCE(duration,0) AS duration, started_at, dialed, rec_file, COALESCE(rec_bytes,0) AS rec_bytes, rec_mime, COALESCE(rec_secs,0) AS rec_secs";
 export async function callHistory(env, id) {
   const d = await ldb(env), b = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE id=?1", String(id || "")); if (!b) throw err("Lead not found.", 404);
   b.dial = dialNumber(b.phone || b.whatsapp); b.wa = waNumber(b.whatsapp || b.phone);
-  return { lead: b, calls: await all(d, "SELECT id, at, outcome, note, follow_up, by_email FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 200", b.id), outcomes: CALL_OUTCOMES };
+  return { lead: b, calls: await all(d, "SELECT " + CALL_ROW + " FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 200", b.id), outcomes: CALL_OUTCOMES, talk: ((await one(d, "SELECT COALESCE(SUM(duration),0) AS s FROM li_calls WHERE business_id=?1", b.id)) || {}).s || 0 };
 }
 async function callSync(d, id) {   /* the lead row mirrors its newest call */
   const last = await one(d, "SELECT at, outcome, follow_up FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 1", id), n = ((await one(d, "SELECT COUNT(*) AS n FROM li_calls WHERE business_id=?1", id)) || {}).n || 0;
@@ -1485,15 +1490,18 @@ export async function callLog(env, id, b, by) {
   if (CALL_OUTCOMES.indexOf(b.outcome) < 0) throw err("Choose the call outcome.");
   let at = nowIso(); if (b.at) { const t = Date.parse(b.at); if (isNaN(t)) throw err("That date and time is not valid."); if (t > Date.now() + 3600000) throw err("A call cannot be logged in the future."); at = new Date(t).toISOString(); }
   const fu = b.follow_up ? String(b.follow_up) : ""; if (fu && !isDay(fu)) throw err("The follow-up date is not valid.");
-  await run(d, "INSERT INTO li_calls (business_id, at, outcome, note, follow_up, by_email, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", cur.id, at, b.outcome, clip(b.note, 2000), fu || null, clip(by, 254), nowIso());
+  const dur = b.duration == null || b.duration === "" ? null : Math.round(+b.duration); if (dur != null && (!isFinite(dur) || dur < 0 || dur > 4 * 3600)) throw err("The call length is not valid.");
+  let st = null; if (b.started_at) { const t = Date.parse(b.started_at); if (isNaN(t) || t > Date.now() + 3600000) throw err("The call start time is not valid."); st = new Date(t).toISOString(); }
+  await run(d, "INSERT INTO li_calls (business_id, at, outcome, note, follow_up, by_email, created_at, duration, started_at, dialed) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", cur.id, at, b.outcome, clip(b.note, 2000), fu || null, clip(by, 254), nowIso(), dur, st, clip(dialNumber(b.dialed) || "", 20) || null);
+  const callId = ((await one(d, "SELECT id FROM li_calls WHERE business_id=?1 ORDER BY id DESC LIMIT 1", cur.id)) || {}).id || null;
   await callSync(d, cur.id);
   const to = CALL_LEAD_STATUS[b.outcome];
   if (to && to !== cur.status && cur.status !== "dnc" && cur.status !== "converted") {
     await run(d, "UPDATE li_businesses SET status=?2 WHERE id=?1", cur.id, to);
     await run(d, "INSERT INTO li_outreach (business_id, from_status, to_status, channel, note, by_email, at) VALUES (?1,?2,?3,'call',?4,?5,?6)", cur.id, cur.status, to, clip("Call: " + b.outcome + (b.note ? " · " + b.note : ""), 500), clip(by, 254), nowIso());
   }
-  await act(d, "call", cur.id, b.outcome + (fu ? " · follow-up " + fu : ""), by);
-  return callHistory(env, cur.id);
+  await act(d, "call", cur.id, b.outcome + (dur ? " · " + Math.floor(dur / 60) + "m " + (dur % 60) + "s" : "") + (fu ? " · follow-up " + fu : ""), by);
+  return Object.assign(await callHistory(env, cur.id), { call_id: callId });
 }
 /* close or move the pending follow-up without logging a call */
 export async function callFollow(env, id, b) {
@@ -1519,6 +1527,49 @@ export async function callAdd(env, b, by) {
 }
 export async function callExport(env) {
   const d = await ldb(env);
-  const rows = await all(d, "SELECT c.at, c.outcome, c.note, c.follow_up, c.by_email, b.id, b.name, b.owner_name, b.phone, b.city FROM li_calls c JOIN li_businesses b ON b.id=c.business_id ORDER BY c.at DESC LIMIT 5000");
+  const rows = await all(d, "SELECT c.at, c.outcome, c.note, c.follow_up, c.by_email, COALESCE(c.duration,0) AS duration, c.rec_file, b.id, b.name, b.owner_name, b.phone, b.city FROM li_calls c JOIN li_businesses b ON b.id=c.business_id ORDER BY c.at DESC LIMIT 5000");
   return { rows };
+}
+
+/* ---------------- v56.6 call console: Call log, next lead, recordings ----------------
+   The browser dials through the tel: link (Windows Phone Link places the call on the person's own phone), times the call and,
+   when the caller presses Record and has told the other person, records the PC's call audio + microphone. FODO never places a call.
+   The recording is written by the browser into a folder the caller chose on their own computer; FODO keeps only its file name, size
+   and length with the call, so the Call log can find and play it on that computer. No audio is uploaded. */
+const REC_MIMES = /^audio\/(webm|ogg|mp4)$/i;
+export async function callRecPut(env, callId, b) {
+  b = b || {}; const d = await ldb(env), c = await one(d, "SELECT id FROM li_calls WHERE id=?1", parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
+  const file = String(b.file || "").trim(); if (!file || file.length > 180 || /[\\/:*?"<>|\u0000-\u001f]/.test(file) || !/\.(webm|ogg|m4a|mp4)$/i.test(file)) throw err("The recording file name is not valid.");
+  const mime = String(b.mime || "").split(";")[0].toLowerCase(); if (!REC_MIMES.test(mime)) throw err("Only audio recordings can be linked.");
+  const bytes = Math.round(+b.bytes || 0), secs = Math.round(+b.secs || 0); if (!(bytes > 0 && bytes < 2e9)) throw err("The recording size is not valid."); if (!(secs >= 0 && secs <= 4 * 3600)) throw err("The recording length is not valid.");
+  await run(d, "UPDATE li_calls SET rec_file=?2, rec_bytes=?3, rec_mime=?4, rec_secs=?5 WHERE id=?1", c.id, file, bytes, mime, secs || null);
+  return { saved: true, file };
+}
+/* Call log: every call with its lead, newest first, plus the numbers for the chosen period */
+export async function callLogList(env, q) {
+  const d = await ldb(env); q = q || {}; const w = [], a = [], today = istToday();
+  const add = (sql, v) => { a.push(v); w.push(sql.replace(/\?/g, "?" + a.length)); };
+  const days = { today: 0, "7d": 6, "30d": 29 }[q.range || "7d"];
+  if (days != null) add("c.at>=?", new Date(Date.parse(today + "T00:00:00Z") - 19800000 - days * 864e5).toISOString());
+  if (q.outcome) { if (CALL_OUTCOMES.indexOf(q.outcome) < 0) throw err("Unknown outcome."); add("c.outcome=?", q.outcome); }
+  if (q.rec === "1") w.push("c.rec_file IS NOT NULL");
+  if (q.by) add("c.by_email=?", clip(q.by, 254));
+  if (q.q) { const s = "%" + clip(q.q, 80).toLowerCase() + "%"; a.push(s); const n = a.length; w.push("(lower(b.name) LIKE ?" + n + " OR lower(COALESCE(b.owner_name,'')) LIKE ?" + n + " OR lower(COALESCE(c.note,'')) LIKE ?" + n + " OR COALESCE(c.dialed,'') LIKE ?" + n + " OR COALESCE(b.phone,'') LIKE ?" + n + ")"); }
+  const where = w.length ? " WHERE " + w.join(" AND ") : "", per = 50, page = Math.max(1, Math.min(10000, parseInt(q.page, 10) || 1));
+  const rows = await all(d, "SELECT c.id, c.business_id, c.at, c.outcome, c.note, c.follow_up, c.by_email, COALESCE(c.duration,0) AS duration, c.dialed, c.rec_file, COALESCE(c.rec_secs,0) AS rec_secs, COALESCE(c.rec_bytes,0) AS rec_bytes, b.name, b.owner_name, b.phone, b.city, COALESCE(b.calls,0) AS lead_calls FROM li_calls c LEFT JOIN li_businesses b ON b.id=c.business_id" + where + " ORDER BY c.at DESC, c.id DESC LIMIT " + per + " OFFSET " + (page - 1) * per, ...a);
+  const S = (await one(d, "SELECT COUNT(*) AS n, SUM(CASE WHEN c.outcome IN ('Connected','Callback requested','Interested','Proposal sent','Won','Not interested') THEN 1 ELSE 0 END) AS reached, COALESCE(SUM(c.duration),0) AS talk, SUM(CASE WHEN COALESCE(c.duration,0)>0 THEN 1 ELSE 0 END) AS timed, SUM(CASE WHEN c.rec_file IS NOT NULL THEN 1 ELSE 0 END) AS recs, COUNT(DISTINCT c.business_id) AS leads FROM li_calls c LEFT JOIN li_businesses b ON b.id=c.business_id" + where, ...a)) || {};
+  const stats = { calls: S.n || 0, reached: S.reached || 0, talk: S.talk || 0, avg: S.timed ? Math.round(S.talk / S.timed) : 0, recs: S.recs || 0, leads: S.leads || 0, rate: S.n ? Math.round((S.reached || 0) / S.n * 100) : 0 };
+  const by = (await all(d, "SELECT by_email, COUNT(*) AS n FROM li_calls WHERE by_email IS NOT NULL AND by_email<>'' GROUP BY by_email ORDER BY n DESC LIMIT 20")).map((r) => r.by_email);
+  rows.forEach((r) => { r.dial = dialNumber(r.dialed || r.phone); });
+  return { calls: rows, total: stats.calls, page, pages: Math.max(1, Math.ceil(stats.calls / per)), stats, by, outcomes: CALL_OUTCOMES };
+}
+/* the next lead to call: overdue / due follow-ups first (oldest first), then leads with a phone that were never called (newest first) */
+export async function callNext(env, q) {
+  const d = await ldb(env); q = q || {}; const skip = String(q.skip || "").split(",").map((x) => clip(x, 80)).filter(Boolean).slice(0, 50), today = istToday();
+  const nin = skip.length ? " AND id NOT IN (" + skip.map((_, i) => "?" + (i + 2)).join(",") + ")" : "";
+  let r = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE archived=0 AND call_follow IS NOT NULL AND call_follow<=?1 AND COALESCE(phone_key,'')<>''" + nin + " ORDER BY call_follow, id LIMIT 1", today, ...skip), why = "Follow-up due";
+  if (!r) { r = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE archived=0 AND call_status IS NULL AND COALESCE(phone_key,'')<>'' AND status NOT IN ('dnc','converted','not_interested')" + nin.replace(/\?(\d+)/g, (m, n) => "?" + (n - 1)) + " ORDER BY created_at DESC, id LIMIT 1", ...skip); why = "Not called yet"; }
+  if (!r) return { lead: null };
+  r.dial = dialNumber(r.phone || r.whatsapp); r.wa = waNumber(r.whatsapp || r.phone); r.due = !!(r.call_follow && r.call_follow <= today);
+  return { lead: r, why };
 }

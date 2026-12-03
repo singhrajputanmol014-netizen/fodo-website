@@ -1,6 +1,6 @@
 /* v55.23 Enquiry → CRM. Every new enquiry (FODO Bot on Instagram / Facebook / WhatsApp, website chat, website forms)
    also becomes a CRM contact in the FODO owner's CRM, with three follow-up TASKS: Day 0 (reply today), Day 3 and Day 7.
-   It never sends anything to the person; the tasks are reminders for Rohit / Anmol. The same person (same phone or email)
+   It never sends anything to the person; the tasks are reminders for the FODO team. The same person (same phone or email)
    is not duplicated: the existing contact gets a note and fresh tasks instead. It never blocks or fails an enquiry. */
 import * as CRM from "./crm.js";
 import { OWNER_EMAILS } from "./accounts.js";

@@ -8,7 +8,7 @@
  *   META_PAGE_ID               FODO Page id (659006123960042). Optional, used to ignore our own messages.
  *   META_IG_ID                 Instagram account id (17841476681882495). Optional, used to ignore our own messages.
  *   META_BOT_DISABLED          "1" = kill switch: webhook still answers Meta, the bot sends nothing.
- *   META_BOT_HUMAN_PAUSE_MINUTES minutes the bot stays quiet in a chat after a human (Anmol / Rohit) writes there. Default 30
+ *   META_BOT_HUMAN_PAUSE_MINUTES minutes the bot stays quiet in a chat after a human from the FODO team writes there. Default 30
  *                              (v55.27; META_BOT_HUMAN_PAUSE_HOURS still works). A person who writes while the team has the
  *                              chat is saved as a lead if they share a number/email, and gets a bot reply from the hourly
  *                              tick if nobody from the team answered (followUpWaiting).
@@ -40,7 +40,7 @@ const enc = new TextEncoder();
 const DM_RULES = `
 
 # THIS CHAT IS A DIRECT MESSAGE ON INSTAGRAM OR FACEBOOK (not the website)
-You are typing as the FODO team in DMs. Your two jobs: (1) answer ANY message helpfully, like a smart, friendly human, and (2) gently turn interested people into leads for Anmol (founder) and Rohit (co-founder).
+You are typing as the FODO team in DMs. Your two jobs: (1) answer ANY message helpfully, like a smart, friendly human, and (2) gently turn interested people into leads for Anmol (founder) and the FODO team.
 
 HOW TO WRITE
 - Short and natural, like a real person on Instagram: usually 15-70 words, 1-3 short lines. Never a wall of text.

@@ -75,7 +75,7 @@ export function keyMail(email, key, msg, name) {
     gap(20) +
     box(label("FODO · Fear of digitally out ?", C.purple) + gap(10) +
       p("We don't do marketing just to do marketing.", "font-size:19px;line-height:25px;font-weight:700;color:" + C.text) + gap(10) +
-      p("FODO is a New Delhi digital growth studio by Anmol Singh and Rohit Saini. Strategy, creative, performance, technology and data, connected so every activity has a reason and a measure. FODO Studio is the tool we use for our own clients, now in your hands.", "font-size:14px;line-height:22px;color:" + C.text2) + gap(14) +
+      p("FODO is a New Delhi digital growth studio by Anmol Singh. Strategy, creative, performance, technology and data, connected so every activity has a reason and a measure. FODO Studio is the tool we use for our own clients, now in your hands.", "font-size:14px;line-height:22px;color:" + C.text2) + gap(14) +
       chip(LINKS.site, "fodo.co.in") + chip(LINKS.lab, "Growth Lab") + chip(LINKS.wa, "WhatsApp") + chip(LINKS.ig, "Instagram") + chip(LINKS.li, "LinkedIn"), { pad: "22px", r: 20 }) +
     gap(28) +
   "</td></tr>" +
@@ -96,7 +96,7 @@ export function keyMail(email, key, msg, name) {
     "Phone: open fodo.co.in/studio, log in, then Add to Home Screen. Normal download: " + LINKS.download + "\n\n" +
     "WHAT YOU CAN DO\n- Plan, schedule and post to every account from one calendar\n- AI clipping with captions on your own computer\n- One inbox for comments, analytics and shareable reports\n- Separate client projects, approval links and link in bio\n\n" +
     "GOOD TO KNOW\n- One key works on 2 of your own computers\n- The app keeps working up to 48 hours without internet\n- Please don't share your key: it is tied to your account and FODO can turn it off\n- To remove it later: Windows Settings > Apps > FODO Studio > Uninstall, or the one-line uninstall on " + SITE + "/fodo-studio/#uninstall\n\n" +
-    "ABOUT FODO\nFODO (Fear Of Digitally Out ?) is a New Delhi digital growth studio by Anmol Singh and Rohit Saini. Strategy, creative, performance, technology and data, connected so every activity has a reason and a measure.\n" +
+    "ABOUT FODO\nFODO (Fear Of Digitally Out ?) is a New Delhi digital growth studio by Anmol Singh. Strategy, creative, performance, technology and data, connected so every activity has a reason and a measure.\n" +
     LINKS.site + " · WhatsApp +91 78270 07676 · Instagram @fodo.co.in\n\nQuestions? Just reply to this email.\n\nAnmol, FODO\nDon't get left behind.";
   return { html, text };
 }

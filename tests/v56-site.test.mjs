@@ -25,10 +25,10 @@ ok((css.match(/@font-face\{font-family:"Inter Tight"/g) || []).length === 1 && /
 ok((home.match(/rel="preload"[^>]*as="font"/g) || []).length === 2 && /inter-tight-latin-wght-normal\.woff2" as="font"/.test(home), "two font preloads (serif + the variable sans)");
 ok(/if\(chat\)addEventListener\("load"/.test(tail) && !/6000/.test(tail), "chatbot no longer loads by itself after 6 s");
 ok(/#discovery\{min-height:/.test(css), "contact form box holds its height while the form loads (layout shift)");
-ok([...home.matchAll(/<img[^>]*assets\/brands\/[^>]*>/g)].every((m) => /width="\d+" height="\d+"/.test(m[0])), "brand logos carry width and height");
+
 
 /* one message on the home page */
-ok(!/first 10 partner brands/.test(home) && /Now taking our first retainer partners/.test(home), "hero pill no longer says 'first 10 partner brands' next to 11 brand logos");
+ok(!/first 10 partner brands/.test(home) && /Now taking our first retainer partners/.test(home), "hero pill no longer says 'first 10 partner brands'");
 ok(!/Numbers should mean something/.test(home) && !/Selected work/.test(home) && !/id="services-strip"/.test(home), "home page is shorter: no placeholder numbers, no concept-study block, no 30-service marquee");
 ok(/id="slots-open"/.test(home) && /data-founding-count hidden/.test(home) && /data-founding-open/.test(founding) && /data-founding-count hidden/.test(founding), "founding slot count is hidden until a partner has joined (main.js shows it then)");
 ok(/querySelectorAll\("\[data-founding-count\]"\)\.forEach\(x=>\{x\.hidden=!\(C\.foundingSlotsTaken>0\)\}\)/.test(mainjs), "…main.js toggles it from the live numbers");
@@ -56,16 +56,12 @@ ok(/prefers-reduced-motion: reduce/.test(R("js/vis-video.js")) && /min-width: 10
 ok(/class="svx"/.test(svc) && /class="svx-side"/.test(svc) && /assets\/visuals\/seo-560\.webp/.test(svc) && /At a glance/.test(svc), "service page: article + side column with the pillar illustration");
 ok(!fs.existsSync(path.join(ROOT, "assets/og")) && /og:image" content="https:\/\/www\.fodo\.co\.in\/assets\/og-fodo\.jpg"/.test(home) && /og-fodo\.jpg/.test(svc), "share image is the one FODO image everywhere (per-page cards were rejected)");
 
-/* brands: logo click opens details */
-const brands = ["abrakh", "agricul", "gpcgroup", "expocity", "flyscan", "asiadawn", "gausuch", "khushi", "jeevanshakti", "plann4u", "anteair"];
-ok(brands.every((b) => new RegExp(`class="bb-btn" data-brand="${b}" aria-haspopup="dialog"`).test(home) && new RegExp(`id="bw-${b}" hidden`).test(home)), "every brand logo is a button with its own details block");
-ok(/<dialog class="bw" id="brand-work"/.test(home) && /js\/brand-work\.js\?v=\d+" defer/.test(home) && !/Real work\. Live right now/.test(home) && !/rw-grid/.test(home), "details open in one dialog; the separate 'Real work' section is gone");
-ok(["flyscan", "expocity", "agricul", "gausuch", "gpcgroup", "asiadawn"].every((b) => [640, 1200].every((w) => fs.existsSync(path.join(ROOT, `assets/work/${b}-${w}.webp`))) && new RegExp(`id="bw-${b}" hidden><a class="rw-shot" href="https://[^"]+" target="_blank" rel="noopener"`).test(home)), "six brands show a screenshot of their live site and link to it");
-ok(["abrakh", "khushi", "jeevanshakti", "plann4u", "anteair"].every((b) => { const m = home.match(new RegExp(`id="bw-${b}" hidden>[\\s\\S]*?</div></div>`)); return m && !/href=/.test(m[0]); }), "the other five show name and logo only: no link, no claim");
-ok(!/\d+\s*%|\d+x\b|ROAS|leads generated/i.test((home.match(/<dialog class="bw"[\s\S]*?<\/dialog>/) || [""])[0]), "no result numbers anywhere in the brand details");
-ok((home.match(/bb-dup[^"]*"><button type="button" class="bb-btn" tabindex="-1"/g) || []).length === 11, "the marquee's duplicate logos are skipped by the keyboard");
-ok(!/onclick=|<script>(?!\s*$)/.test((home.match(/<section class="bb"[\s\S]*?<\/section>/) || [""])[0]), "no inline handlers in the brand band (CSP)");
-
+/* v56.8 the owner removed the client logos and client work: no brand band, no brand dialog, no client names, no co-founder */
+const CLIENTS = /agricul|gpc ?group|gpcgroup|expocity|flyscan|gausuch|asia ?dawn|abrakh|khushi studio|jeevan ?shakti|plann4u|ante ?air/i, ALLP = ["index.html", "about/index.html", "team/index.html", "contact/index.html", "work/index.html", "data/search-index.json"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n");
+ok(!/assets\/brands\//.test(home) && !/assets\/work\//.test(home) && !/id="brand-work"/.test(home) && !/brand-work\.js/.test(home) && !/Brands we have worked with/.test(home) && !/brands above/.test(home), "home page: no client logos, no client work dialog, no 'brands above' line");
+ok(!CLIENTS.test(ALLP), "no client name on the home, about, team, contact, work pages or in the site search");
+ok(!/rohit|8901492884|89014 92884/i.test(ALLP + fs.readFileSync(path.join(ROOT, "js/config.js"), "utf8") + fs.readFileSync(path.join(ROOT, "js/bot-kb.js"), "utf8")), "no Rohit Saini details (name, email, phone, LinkedIn, photo) on the site, in the config or the chatbot");
+{ const P = await import("../functions/[[path]].js"); ok(["/assets/brands/agricul.webp", "/assets/work/gpcgroup-640.webp", "/assets/founders/rohit.jpg", "/js/brand-work.js"].every((u) => P.isPrivate(u)) && !P.isPrivate("/assets/founders/anmol.jpg"), "old client logos, client screenshots and the removed photo answer 404 even while the files remain"); }
 /* contact: short form by default */
 ok(/:"contact", quick=mode==="contact"/.test(forms) && /name="message"/.test(forms) && /\?mode=audit/.test(forms) && /"Send message"/.test(forms), "plain /contact/ is a short message form; the 5-step audit form is one link away");
 
@@ -82,9 +78,7 @@ if (chromium) { const b = await chromium.launch();
   for (const [w, h] of [[1440, 900], [390, 844]]) { const c = await b.newContext({ viewport: { width: w, height: h } }); await c.addInitScript(() => { try { localStorage.setItem("fodo-consent", "{\"a\":0}"); sessionStorage.setItem("fodo-intro", "1"); } catch (e) {} });
     const p = await c.newPage(); const errs = []; p.on("pageerror", (e) => errs.push(String(e))); const loaded = []; p.on("request", (q) => loaded.push(q.url()));
     await p.goto(BASE + "/", { waitUntil: "load" }); await p.waitForTimeout(1500);
-    const r1 = await p.evaluate(() => { const d = document.getElementById("brand-work"); document.querySelector('.bb-btn[data-brand="gausuch"]').click(); const a = d.open && [...d.querySelectorAll(".bw-item:not([hidden])")].map((x) => x.id).join(); d.close(); document.querySelector('.bb-dup .bb-btn[data-brand="anteair"]').click(); const b2 = d.open && [...d.querySelectorAll(".bw-item:not([hidden])")].map((x) => x.id).join(); return [a, b2]; });
-    await p.keyboard.press("Escape"); await p.waitForTimeout(200);
-    ok(r1[0] === "bw-gausuch" && r1[1] === "bw-anteair" && await p.evaluate(() => !document.getElementById("brand-work").open), `[${w}px] a logo click opens that brand only; the marquee copy works too; Esc closes`);
+    ok(await p.evaluate(() => !document.querySelector(".bb, #brand-work, .bb-btn")), `[${w}px] no client logo band on the home page`);
     ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) === 0 && !errs.length, `[${w}px] home: no sideways scroll, no script errors`);
     ok(await p.evaluate(() => document.querySelector("[data-founding-count]").hidden), `[${w}px] no '10 of 10 slots open' while nobody has joined`);
     await p.locator(".af-fig.vis-video").scrollIntoViewIfNeeded(); await p.waitForTimeout(2500);

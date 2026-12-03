@@ -707,8 +707,9 @@
     var paint = function () { var s = live ? Math.round((Date.now() - t0) / 1000) : secs; timeEl.textContent = ctDur(s); if (rec && rec.on) recSt.textContent = "● Recording " + ctDur(rec.elapsed()) + (rec.sys ? "" : " · your voice only"); };
     var startCall = function () {
       if (!x.dial) { toast("This lead has no phone number.", true); return; }
-      ctDial(x.dial); if (!live) { live = true; ended = false; t0 = Date.now() - secs * 1000; clearInterval(tick); tick = setInterval(paint, 1000); }
-      stEl.textContent = "On call"; $w("#cc-end").disabled = false; $w("#cc-call").textContent = "Call again"; paint();
+      ctDial(x.dial); try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(x.dial).catch(function () {}); } catch (e) {}
+      if (!live) { live = true; ended = false; t0 = Date.now() - secs * 1000; clearInterval(tick); tick = setInterval(paint, 1000); }
+      stEl.textContent = "Calling in Phone Link"; $w("#cc-hint").textContent = "Phone Link should now ring the number on your phone. Nothing happened? The number is copied: open Phone Link, Calls, paste it in the keypad and press call. If Chrome asks to open Phone Link, choose Open and tick Always allow."; $w("#cc-end").disabled = false; $w("#cc-call").textContent = "Call again"; paint();
     };
     var endCall = function () {
       if (live) { secs = Math.round((Date.now() - t0) / 1000); live = false; clearInterval(tick); tick = null; }

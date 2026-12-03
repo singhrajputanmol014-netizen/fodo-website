@@ -130,11 +130,12 @@ big.push({ name: "Dup inside file", email: "client5@bigco5.in" });
 const bigCsv = "Company,Contact person,Email,City\n" + big.map((r) => [r.name, r.person || "", r.email, r.city || ""].join(",")).join("\n");
 const bpv = (await LP("import-preview", { text: bigCsv })).j; ok(bpv.ok && bpv.total === 16001 && bpv.ok === 16001, "preview reads a 16,001-row database (limit is now 50,000)");
 let stmts = 0; const origPrep = env.XRAY_DB.prepare; env.XRAY_DB.prepare = (q) => { stmts++; return origPrep(q); };
+env.LI_WRITE_CAP = "10000000";   /* the daily write cap (v55.49) has its own suite (v5549); this one checks the bulk import itself */
 let A = 0, U = 0, S = 0; const t0 = Date.now();
 for (let i = 0; i < bpv.rows.length; i += 400) { const r = (await LP("import", { rows: bpv.rows.slice(i, i + 400), status: "not_contacted", tag: "Big client DB", update: false, offset: i })).j; if (!r.ok) { console.log(r); break; } A += r.added.length; U += r.updated.length; S += r.skipped.length; }
 env.XRAY_DB.prepare = origPrep;
 ok(A === 16000 && S === 1, "all 16,000 emails imported, the in-file duplicate skipped (" + A + " added, " + S + " skipped, " + (Date.now() - t0) + " ms)");
-ok(stmts < 41 * 15, "bulk import uses a few statements per 400-row chunk, not ~10 per row (" + stmts + " statements for 41 chunks)");
+ok(stmts < 41 * 17,   /* v55.49 write counting adds a read + a write per chunk */ "bulk import uses a few statements per 400-row chunk, not ~10 per row (" + stmts + " statements for 41 chunks)");
 ok(q1("SELECT COUNT(*) n FROM li_contacts c JOIN li_businesses b ON b.id=c.business_id WHERE b.source_ref='Big client DB' AND c.kind='email'").n === 16000, "16,000 email contacts saved");
 const again = (await LP("import", { rows: bpv.rows.slice(0, 400), tag: "Big client DB", update: false })).j; ok(again.added.length === 0 && again.skipped.length === 400, "re-importing the same file does not double anything");
 const dbs = (await LP("imports")).j; const bdb = dbs.lists.find((x) => x.list === "Big client DB");

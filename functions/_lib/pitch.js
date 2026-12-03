@@ -18,6 +18,7 @@ import { cleanEmail, nowIso, randId, mailLog } from "./accounts.js";
 import * as T from "./clientmail.js";
 import * as OR from "./outreach.js";
 import * as SCH from "./schema.js";
+import { ownerOf, vw, acc, AND, WHR } from "./ownscope.js";
 
 const err = (m, s, extra) => Object.assign(new Error(m), { status: s || 400 }, extra || {});
 const all = async (d, sql, ...a) => (await d.prepare(sql).bind(...a).all()).results || [];
@@ -34,6 +35,7 @@ const DDL = [
   "CREATE TABLE IF NOT EXISTS cm_pitch_rcpt (campaign_id TEXT, email TEXT, name TEXT, business TEXT, city TEXT, status TEXT, override INTEGER DEFAULT 0, send_id TEXT, provider_id TEXT, error TEXT, at TEXT, PRIMARY KEY (campaign_id, email))",
   "CREATE INDEX IF NOT EXISTS cm_pitch_rcpt_st ON cm_pitch_rcpt(campaign_id, status)",
 ];
+/* v56.7 cm_pitch.owner_email is added by outreach.js (cmDb runs first and also creates cm_pitch), so no extra migration pass here */
 export async function pdb(env) {
   const d = await OR.cmDb(env);
   await SCH.setup(d, "pitch", async () => { await SCH.ddl(d, DDL); });
@@ -123,7 +125,7 @@ const parse = (s, d) => { try { return JSON.parse(s); } catch (e) { return d; } 
 const pubCamp = (r) => r && { id: r.id, name: r.name, subject: r.subject, copy: parse(r.copy, DEFAULT_COPY), pres: parse(r.pres, null), pres_link: r.pres_link || "", created_at: r.created_at, updated_at: r.updated_at, tested_at: r.tested_at || "" };
 const hashOf = (c) => JSON.stringify([c.subject, c.copy, c.pres && c.pres.id, c.pres_link]);
 export const testedOk = (c, row) => !!(row.tested_at && row.tested_hash === hashOf(c));
-async function getCamp(d, id) { const r = await one(d, "SELECT * FROM cm_pitch WHERE id=?1", String(id || "")); if (!r) throw err("That pitch campaign was not found.", 404); return { row: r, camp: pubCamp(r) }; }
+async function getCamp(d, id, env) { const r = await one(d, "SELECT * FROM cm_pitch WHERE id=?1" + AND(acc(env)), String(id || "")); if (!r) throw err("That pitch campaign was not found.", 404); return { row: r, camp: pubCamp(r) }; }
 
 export async function savePres(env, b) {
   b = b || {}; const name = String(b.name || ""), mime = String(b.mime || "");
@@ -145,16 +147,16 @@ export async function saveCampaign(env, b, admin) {
   const pres_link = p(b.pres_link, 500); if (pres_link && !/^https:\/\/[^\s"'<>]{3,500}$/.test(pres_link)) throw err("The presentation link must start with https://.");
   if (!pres && !pres_link) throw err("Add the presentation: upload a PDF or paste a link.");
   const t = nowIso();
-  if (b.id) { const { row } = await getCamp(d, b.id);
+  if (b.id) { const { row } = await getCamp(d, b.id, env);
     await run(d, "UPDATE cm_pitch SET name=?2, subject=?3, copy=?4, pres=?5, pres_link=?6, updated_at=?7 WHERE id=?1", row.id, name, subject, JSON.stringify(copy), pres ? JSON.stringify(pres) : null, pres_link, t);
     return { campaign: await campaign(env, row.id) }; }
   const id = "pc_" + randId(12);
-  await run(d, "INSERT INTO cm_pitch (id,name,subject,copy,pres,pres_link,admin,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)", id, name, subject, JSON.stringify(copy), pres ? JSON.stringify(pres) : null, pres_link, T.plain(admin, 254), t);
+  await run(d, "INSERT INTO cm_pitch (id,name,subject,copy,pres,pres_link,admin,created_at,updated_at,owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8,?9)", id, name, subject, JSON.stringify(copy), pres ? JSON.stringify(pres) : null, pres_link, T.plain(admin, 254), t, ownerOf(env));
   return { campaign: await campaign(env, id) };
 }
 /* load a list into a campaign. Queued (not yet sent) recipients are replaced; sent ones stay sent and are not queued again unless override. */
 export async function loadRecipients(env, id, b) {
-  const d = await pdb(env); const { row } = await getCamp(d, id); b = b || {};
+  const d = await pdb(env); const { row } = await getCamp(d, id, env); b = b || {};
   const L = readList(b.csv || b.text || "");
   const unsub = new Set((await all(d, "SELECT email FROM camp_unsub")).map((x) => x.email));
   const prior = new Map((await all(d, "SELECT email, status FROM cm_pitch_rcpt WHERE campaign_id=?1", row.id)).map((x) => [x.email, x.status]));
@@ -171,7 +173,7 @@ export async function loadRecipients(env, id, b) {
     invalid: L.invalid.slice(0, 100), duplicates: L.duplicates.slice(0, 100), opted_out: optedOut.slice(0, 100), already_sent: already.slice(0, 100), campaign: await campaign(env, row.id) };
 }
 export async function campaign(env, id) {
-  const d = await pdb(env); const { row, camp } = await getCamp(d, id);
+  const d = await pdb(env); const { row, camp } = await getCamp(d, id, env);
   const rcpt = await all(d, "SELECT email,name,business,city,status,send_id,provider_id,error,at FROM cm_pitch_rcpt WHERE campaign_id=?1 ORDER BY at, email LIMIT " + MAX_RCPT, row.id);
   const n = (s) => rcpt.filter((r) => r.status === s).length;
   const firstSend = await one(d, "SELECT MIN(at) AS at FROM cm_sends WHERE campaign_id=?1 AND test=0", row.id);
@@ -181,7 +183,7 @@ export async function campaign(env, id) {
 }
 export async function list(env) {
   const d = await pdb(env);
-  const rows = await all(d, "SELECT p.id,p.name,p.subject,p.updated_at,p.tested_at, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id) AS total, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id AND r.status='sent') AS sent, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id AND r.status='failed') AS failed FROM cm_pitch p ORDER BY p.updated_at DESC LIMIT 100");
+  const rows = await all(d, "SELECT p.id,p.name,p.subject,p.updated_at,p.tested_at, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id) AS total, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id AND r.status='sent') AS sent, (SELECT COUNT(*) FROM cm_pitch_rcpt r WHERE r.campaign_id=p.id AND r.status='failed') AS failed FROM cm_pitch p" + WHR(vw(env, "p")) + " ORDER BY p.updated_at DESC LIMIT 100");
   const pv = await OR.provider(env);
   return { campaigns: rows, defaults: { subject: DEFAULT_SUBJECT, copy: DEFAULT_COPY }, vars: VARS,
     config: { configured: !!pv.via, provider: pv.via === "gmail" ? "Gmail (" + pv.account + ")" : pv.via === "resend" ? "Resend" : "", hourly: OR.hourly(env), used: await OR.usedThisHour(env), batch: batchSize(env), delayMs: delayMs(env), attach: !!env.CHAT_KV, opens: false } };
@@ -190,7 +192,7 @@ export async function list(env) {
 export async function preview(env, id, b) {
   const d = await pdb(env); b = b || {};
   let camp, r = null;
-  if (id) camp = (await getCamp(d, id)).camp;
+  if (id) camp = (await getCamp(d, id, env)).camp;
   else camp = { subject: p(b.subject || DEFAULT_SUBJECT, 300), copy: cleanCopy(b.copy), pres: b.pres && b.pres.name ? { name: p(b.pres.name, 140), size: +b.pres.size || 0 } : null, pres_link: p(b.pres_link, 500) };
   if (id && b.email) r = await one(d, "SELECT email,name,business,city FROM cm_pitch_rcpt WHERE campaign_id=?1 AND email=?2", camp.id, cleanEmail(b.email));
   if (!r && id) r = await one(d, "SELECT email,name,business,city FROM cm_pitch_rcpt WHERE campaign_id=?1 ORDER BY at, email LIMIT 1", camp.id);
@@ -204,7 +206,7 @@ export async function preview(env, id, b) {
 async function files(env, camp) { if (!camp.pres) return []; const v = await env.CHAT_KV.get("cm:att:" + camp.pres.id); if (v == null) throw err("The presentation file is no longer available. Upload it again.", 410); return [Object.assign({}, camp.pres, { data: v })]; }
 async function sendOne(env, d, camp, r, admin, test) {
   const m = await render(env, camp, r, { test }), id = "cm_" + randId(14), t = nowIso();
-  await run(d, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts,campaign_id) VALUES (?1,?2,?2,?3,'',?4,?5,?6,'sending',?7,1,1,?8,?9,?10,?11)",
+  await run(d, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts,campaign_id,owner_email) VALUES (?1,?2,?2,?3,'',?4,?5,?6,'sending',?7,1,1,?8,?9,?10,?11,(SELECT owner_email FROM cm_pitch WHERE id=?11))",
     id, t, T.plain(admin, 254), r.email, TYPE, m.subject, test ? 1 : 0, m.html, m.text, JSON.stringify(camp.pres ? [camp.pres] : []), camp.id);
   let res;
   try { res = await OR.deliver(env, { id, to: r.email, subject: m.subject, html: m.html, text: m.text, files: await files(env, camp), optOut: m.optOut }); }
@@ -215,7 +217,7 @@ async function sendOne(env, d, camp, r, admin, test) {
 }
 /* test to the admin's own email; required before the real send */
 export async function testSend(env, id, b, admin) {
-  const d = await pdb(env); const { row, camp } = await getCamp(d, id); b = b || {};
+  const d = await pdb(env); const { row, camp } = await getCamp(d, id, env); b = b || {};
   const to = cleanEmail(b.to || admin); if (!to) throw err("Enter a valid email for the test.");
   const used = await one(d, "SELECT COUNT(*) AS n FROM cm_sends WHERE test=1 AND last_at > ?1", new Date(Date.now() - 3600e3).toISOString());
   if (used && used.n >= 40) throw err("Too many test emails this hour. Try again a bit later.", 429, { limit: true });
@@ -227,7 +229,7 @@ export async function testSend(env, id, b, admin) {
 }
 /* one batch of the real send. The page calls this again until nothing is queued (or the hourly cap pauses it). */
 export async function sendBatch(env, id, b, admin) {
-  const d = await pdb(env); const { row, camp } = await getCamp(d, id); b = b || {};
+  const d = await pdb(env); const { row, camp } = await getCamp(d, id, env); b = b || {};
   if (!b.confirm) throw err("Please confirm the send first.", 400, { needConfirm: true });
   if (!testedOk(camp, row)) throw err("Send a test to yourself first. The campaign changed since the last test, or has not been tested.", 409, { needTest: true });
   const q = await all(d, "SELECT * FROM cm_pitch_rcpt WHERE campaign_id=?1 AND status='queued' ORDER BY at, email LIMIT ?2", row.id, batchSize(env));
@@ -246,7 +248,7 @@ export async function sendBatch(env, id, b, admin) {
   return { done, more: c.summary.queued > 0, campaign: c, used: await OR.usedThisHour(env), hourly: OR.hourly(env) };
 }
 export async function retryFailed(env, id) {
-  const d = await pdb(env); const { row } = await getCamp(d, id);
+  const d = await pdb(env); const { row } = await getCamp(d, id, env);
   const r = await run(d, "UPDATE cm_pitch_rcpt SET status='queued', error=NULL WHERE campaign_id=?1 AND status='failed'", row.id);
   return { requeued: (r.meta && r.meta.changes) || 0, campaign: await campaign(env, row.id) };
 }

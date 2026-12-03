@@ -41,7 +41,9 @@ const OR = (p, b, who) => call("admin/outreach" + (p ? "/" + p : ""), b, who || 
 
 /* access */
 ok((await OR("", undefined, "x")).status === 403 && (await OR("", undefined, "v")).status === 403 && (await OR("send", { client_id: "cl_shagun", type: "proposal", test: true }, "v")).status === 403, "only owners and Full-control admins: a viewer or outsider can't open or send");
-const ov = await OR("", undefined, "adm"); ok(ov.status === 200 && ov.j.ok, "a Full-control admin can open Client Emails");
+ok((await OR("", undefined, "adm")).j.ok, "a Full-control admin can open Client Emails");
+/* v56.7 the seeded client belongs to the main owner (anmol@fodo.co.in); every other admin email sees only its own clients */
+const ov = await OR("", undefined, "o"); ok(ov.status === 200 && ov.j.ok && !(await OR("", undefined, "adm")).j.clients.some((c) => c.id === "cl_shagun"), "the main owner sees the seeded client; another admin email does not");
 
 /* seeded client + types */
 const sh = ov.j.clients.find((c) => c.id === "cl_shagun");
@@ -82,11 +84,11 @@ ok((await OR("clients?q=greater", undefined)).j.clients.length === 1, "client se
 ok((await OR("send", { client_id: "cl_shagun", type: "proposal" })).j.needConfirm === true && mails.length === 0, "a real send needs explicit confirmation");
 const ts = (await OR("send", { client_id: "cl_shagun", type: "proposal", test: true, to: "anmol@fodo.co.in" })).j;
 ok(ts.ok && mails.length === 1 && mails[0].body.to[0] === "anmol@fodo.co.in" && /^\[TEST\] Proposal for Shagun/.test(mails[0].body.subject) && ts.send.test, "test send goes to the admin only, marked [TEST]");
-const rs = (await OR("send", { client_id: "cl_shagun", type: "proposal", confirm: true, vars: { date: "30 Nov 2026", next_step: "call" } }, "adm")).j;
+const rs = (await OR("send", { client_id: "cl_shagun", type: "proposal", confirm: true, vars: { date: "30 Nov 2026", next_step: "call" } }, "o")).j;
 const m2 = mails[1];
 ok(rs.ok && m2.body.to.length === 1 && m2.body.to[0] === "singhrajputanmol014@gmail.com" && m2.body.reply_to === "anmol@fodo.co.in" && m2.body.from === "FODO <anmol@fodo.co.in>" && m2.body.text.length > 50 && /Bearer re_test_x/.test(m2.headers.authorization) && !m2.body.headers["List-Unsubscribe"], "real send: one recipient, from/reply-to from config, plain text included, key only in the server header");
 const lg = q1("SELECT * FROM cm_sends WHERE id=?1", rs.send.id);
-ok(lg && lg.status === "sent" && lg.provider_id === "re_2" && lg.admin === "rohit@fodo.co.in" && lg.client_id === "cl_shagun" && lg.type === "proposal" && lg.at, "logged: time, admin, client, type, subject, status, provider message id");
+ok(lg && lg.status === "sent" && lg.provider_id === "re_2" && lg.admin === "anmol@fodo.co.in" && lg.client_id === "cl_shagun" && lg.type === "proposal" && lg.at, "logged: time, admin, client, type, subject, status, provider message id");
 const dup = await OR("send", { client_id: "cl_shagun", type: "proposal", confirm: true });
 ok(dup.status === 409 && dup.j.duplicate && mails.length === 2, "same type to the same client within 10 minutes is blocked");
 ok((await OR("send", { client_id: "cl_shagun", type: "proposal", confirm: true, override: true })).j.ok && mails.length === 3, "admin can override the duplicate block");

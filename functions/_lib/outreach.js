@@ -12,6 +12,7 @@ import { db as adb, cleanEmail, nowIso, randId, mailLog } from "./accounts.js";
 import { outbound } from "./xray-core.js";
 import * as T from "./clientmail.js";
 import * as SCH from "./schema.js";
+import { SUPER_OWNER, ownerOf, vw, acc, AND, WHR } from "./ownscope.js";
 
 const err = (m, s, extra) => Object.assign(new Error(m), { status: s || 400 }, extra || {});
 const all = async (d, sql, ...a) => (await d.prepare(sql).bind(...a).all()).results || [];
@@ -31,9 +32,16 @@ const DDL = [
   "CREATE INDEX IF NOT EXISTS cm_sends_at ON cm_sends(at)",
   "CREATE INDEX IF NOT EXISTS cm_sends_ct ON cm_sends(client_id, type, at)",
   "CREATE TABLE IF NOT EXISTS camp_unsub (email TEXT PRIMARY KEY, at TEXT, why TEXT)",
+  /* v56.7 the Bulk pitch table is created here too (same columns as pitch.js) so its owner_email column can be added in this module's MIG */
+  "CREATE TABLE IF NOT EXISTS cm_pitch (id TEXT PRIMARY KEY, name TEXT, subject TEXT, copy TEXT, pres TEXT, pres_link TEXT, admin TEXT, created_at TEXT, updated_at TEXT, tested_at TEXT, tested_hash TEXT)",
 ];
 /* v54.5: files attached to a send (JSON [{id,name,mime,size}]); the file bytes live in CHAT_KV under cm:att:<id> */
-const MIG = ["ALTER TABLE cm_sends ADD COLUMN atts TEXT", "ALTER TABLE cm_sends ADD COLUMN campaign_id TEXT", /* v55.35 opens */ "ALTER TABLE cm_sends ADD COLUMN opened_at TEXT", "ALTER TABLE cm_sends ADD COLUMN opens INTEGER", "ALTER TABLE cm_sends ADD COLUMN last_open TEXT", /* v55.38 email lookups use an index instead of reading every send */ "CREATE INDEX IF NOT EXISTS cm_sends_lemail ON cm_sends(lower(email), status)"];   /* v54.6: campaign_id = a Bulk pitch campaign (pitch.js) */
+const MIG = ["ALTER TABLE cm_sends ADD COLUMN atts TEXT", "ALTER TABLE cm_sends ADD COLUMN campaign_id TEXT", /* v55.35 opens */ "ALTER TABLE cm_sends ADD COLUMN opened_at TEXT", "ALTER TABLE cm_sends ADD COLUMN opens INTEGER", "ALTER TABLE cm_sends ADD COLUMN last_open TEXT", /* v55.38 email lookups use an index instead of reading every send */ "CREATE INDEX IF NOT EXISTS cm_sends_lemail ON cm_sends(lower(email), status)",
+  /* v56.7 every admin email has its own clients and send log; rows from before v56.7 belong to the main owner */
+  "ALTER TABLE cm_clients ADD COLUMN owner_email TEXT", "UPDATE cm_clients SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "ALTER TABLE cm_sends ADD COLUMN owner_email TEXT", "UPDATE cm_sends SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "CREATE INDEX IF NOT EXISTS cm_clients_own ON cm_clients(owner_email, updated_at)", "CREATE INDEX IF NOT EXISTS cm_sends_own ON cm_sends(owner_email, at)",
+  "ALTER TABLE cm_pitch ADD COLUMN owner_email TEXT", "UPDATE cm_pitch SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL", "CREATE INDEX IF NOT EXISTS cm_pitch_own ON cm_pitch(owner_email, updated_at)"];   /* v54.6: campaign_id = a Bulk pitch campaign (pitch.js) */
 /* the first client, added once (and again only if the table is emptied and the seed row was never made) */
 export const SEED = { id: "cl_shagun", name: "", business: "Shagun Banquet Hall", email: "singhrajputanmol014@gmail.com", phone: "", city: "Motihari", industry: "Banquet hall / events",
   service: "AI Digital Growth System", amount: "₹50,000 one-time", status: "proposal",
@@ -44,7 +52,7 @@ export async function cmDb(env) {
   await SCH.setup(d, "outreach", async () => {
     await SCH.ddl(d, DDL); await SCH.alters(d, MIG);
     if (!(await one(d, "SELECT id FROM cm_clients WHERE id=?1", SEED.id))) { const t = nowIso(); const s = SEED;
-      await run(d, "INSERT INTO cm_clients (id,name,business,email,phone,city,industry,service,amount,pricing,status,notes,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)", s.id, s.name, s.business, s.email, s.phone, s.city, s.industry, s.service, s.amount, s.pricing, s.status, s.notes, t); }
+      await run(d, "INSERT INTO cm_clients (id,name,business,email,phone,city,industry,service,amount,pricing,status,notes,created_at,updated_at,owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13,?14)", s.id, s.name, s.business, s.email, s.phone, s.city, s.industry, s.service, s.amount, s.pricing, s.status, s.notes, t, SUPER_OWNER); }
   });
   return d;
 }
@@ -62,22 +70,22 @@ export function cleanClient(b) {
 }
 export async function listClients(env, q) {
   const d = await cmDb(env); q = T.plain(q, 80).trim().toLowerCase();
-  const rows = q ? await all(d, "SELECT * FROM cm_clients WHERE lower(name||' '||business||' '||email||' '||city||' '||industry||' '||service||' '||coalesce(phone,'')) LIKE ?1 ORDER BY updated_at DESC LIMIT 300", "%" + q.replace(/[%_]/g, "") + "%")
-    : await all(d, "SELECT * FROM cm_clients ORDER BY updated_at DESC LIMIT 300");
+  const rows = q ? await all(d, "SELECT * FROM cm_clients WHERE lower(name||' '||business||' '||email||' '||city||' '||industry||' '||service||' '||coalesce(phone,'')) LIKE ?1" + AND(vw(env)) + " ORDER BY updated_at DESC LIMIT 300", "%" + q.replace(/[%_]/g, "") + "%")
+    : await all(d, "SELECT * FROM cm_clients" + WHR(vw(env)) + " ORDER BY updated_at DESC LIMIT 300");
   return rows.map(pubClient);
 }
 export async function saveClient(env, b) {
   const d = await cmDb(env), c = cleanClient(b), t = nowIso();
   if (b && b.id) {
-    const ex = await one(d, "SELECT id FROM cm_clients WHERE id=?1", String(b.id)); if (!ex) throw err("That client no longer exists.", 404);
+    const ex = await one(d, "SELECT id FROM cm_clients WHERE id=?1" + AND(acc(env)), String(b.id)); if (!ex) throw err("That client no longer exists.", 404);
     await run(d, "UPDATE cm_clients SET name=?2,business=?3,email=?4,phone=?5,city=?6,industry=?7,service=?8,amount=?9,pricing=?10,status=?11,notes=?12,updated_at=?13 WHERE id=?1", ex.id, c.name, c.business, c.email, c.phone, c.city, c.industry, c.service, c.amount, c.pricing, c.status, c.notes, t);
     return pubClient(await one(d, "SELECT * FROM cm_clients WHERE id=?1", ex.id));
   }
   const id = "cl_" + randId(12);
-  await run(d, "INSERT INTO cm_clients (id,name,business,email,phone,city,industry,service,amount,pricing,status,notes,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)", id, c.name, c.business, c.email, c.phone, c.city, c.industry, c.service, c.amount, c.pricing, c.status, c.notes, t);
+  await run(d, "INSERT INTO cm_clients (id,name,business,email,phone,city,industry,service,amount,pricing,status,notes,created_at,updated_at,owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13,?14)", id, c.name, c.business, c.email, c.phone, c.city, c.industry, c.service, c.amount, c.pricing, c.status, c.notes, t, ownerOf(env));
   return pubClient(await one(d, "SELECT * FROM cm_clients WHERE id=?1", id));
 }
-async function getClient(d, id) { const r = await one(d, "SELECT * FROM cm_clients WHERE id=?1", String(id || "")); if (!r) throw err("Pick a client first.", 404); return pubClient(r); }
+async function getClient(d, id, env) { const r = await one(d, "SELECT * FROM cm_clients WHERE id=?1" + AND(acc(env)), String(id || "")); if (!r) throw err("Pick a client first.", 404); return pubClient(r); }
 
 /* ---------------- opt-out (marketing types only) ---------------- */
 async function hmac(env, msg) {
@@ -133,7 +141,7 @@ function fillBlocks(blocks, v) {
 export async function compose(env, b, opts) {
   const d = await cmDb(env); b = b || {};
   const type = T.TYPES[b.type] ? b.type : "custom", t = T.TYPES[type];
-  const client = b.client_id ? await getClient(d, b.client_id) : Object.assign({ id: "" }, cleanClient(b.client || {}));
+  const client = b.client_id ? await getClient(d, b.client_id, env) : Object.assign({ id: "" }, cleanClient(b.client || {}));
   const v = T.varsFor(client, b.vars || {});
   const blocks = T.blocksFor(type, b.blocks || {});
   const subjT = T.plain(b.subject != null && String(b.subject).trim() ? b.subject : t.subject, 300).replace(/\s+/g, " ").trim();
@@ -221,7 +229,7 @@ export async function send(env, b, admin) {
   }
   const id = "cm_" + randId(14), t = nowIso(), subject = (test ? "[TEST] " : "") + c.subject;
   const files = await attData(env, c.atts);
-  await run(d, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts) VALUES (?1,?2,?2,?3,?4,?5,?6,?7,'sending',?8,?9,1,?10,?11,?12)", id, t, T.plain(admin, 254), c.client.id || "", to, c.type, subject, test ? 1 : 0, c.marketing ? 1 : 0, c.html, c.text, JSON.stringify(c.atts));
+  await run(d, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts,owner_email) VALUES (?1,?2,?2,?3,?4,?5,?6,?7,'sending',?8,?9,1,?10,?11,?12,?13)", id, t, T.plain(admin, 254), c.client.id || "", to, c.type, subject, test ? 1 : 0, c.marketing ? 1 : 0, c.html, c.text, JSON.stringify(c.atts), ownerOf(env));
   const r = await resend(env, { id, to, subject, html: c.html, text: c.text, files, optOut: c.marketing && !test ? c.optOut : "" }).catch((e) => { if (e.setup) throw e; return { ok: false, error: String(e.message || e).slice(0, 200) }; })
     .catch(async (e) => { await run(d, "UPDATE cm_sends SET status='failed', error=?2 WHERE id=?1", id, e.message); throw e; });
   await run(d, "UPDATE cm_sends SET status=?2, provider_id=?3, error=?4, last_at=?5 WHERE id=?1", id, r.ok ? "sent" : "failed", r.ok ? r.id : null, r.ok ? null : r.error, nowIso());
@@ -233,7 +241,7 @@ export async function send(env, b, admin) {
 }
 /* re-send a failed email exactly as it was built (same subject, html and text) */
 export async function retry(env, id, admin) {
-  const d = await cmDb(env), s = await one(d, "SELECT * FROM cm_sends WHERE id=?1", String(id || ""));
+  const d = await cmDb(env), s = await one(d, "SELECT * FROM cm_sends WHERE id=?1" + AND(acc(env)), String(id || ""));
   if (!s) throw err("That send is not in the log.", 404);
   if (s.status === "sent") throw err("This email was already sent.", 409);
   if (!s.test && (await usedThisHour(env)) >= hourly(env)) throw err("Hourly limit reached (" + hourly(env) + " client emails per hour). Try again a bit later.", 429, { limit: true });
@@ -248,14 +256,14 @@ export async function retry(env, id, admin) {
   return { send: row, used: await usedThisHour(env), hourly: hourly(env) };
 }
 export async function sends(env, f) {
-  const d = await cmDb(env); f = f || {}; const w = ["(campaign_id IS NULL OR campaign_id='')"], a = [];   /* Bulk pitch sends have their own page */
+  const d = await cmDb(env); f = f || {}; const w = ["(campaign_id IS NULL OR campaign_id='')"], a = []; if (vw(env)) w.push(vw(env));   /* Bulk pitch sends have their own page */
   if (f.client) { a.push(String(f.client)); w.push("client_id=?" + a.length); }
   if (["sent", "failed", "sending"].indexOf(f.status) > -1) { a.push(f.status); w.push("status=?" + a.length); }
   if (f.test === "0" || f.test === "1") { a.push(+f.test); w.push("test=?" + a.length); }
   const rows = await all(d, "SELECT id,at,last_at,admin,client_id,email,type,subject,status,provider_id,error,test,marketing,attempts,atts FROM cm_sends" + (w.length ? " WHERE " + w.join(" AND ") : "") + " ORDER BY at DESC LIMIT 200", ...a);
   return rows.map(pubSend);
 }
-export async function sendHtml(env, id) { const d = await cmDb(env), s = await one(d, "SELECT html, subject FROM cm_sends WHERE id=?1", String(id || "")); if (!s) throw err("Not found.", 404); return s; }
+export async function sendHtml(env, id) { const d = await cmDb(env), s = await one(d, "SELECT html, subject FROM cm_sends WHERE id=?1" + AND(acc(env)), String(id || "")); if (!s) throw err("Not found.", 404); return s; }
 export async function overview(env, q) {
   return { clients: await listClients(env, q), types: T.typeList().map((t) => ({ id: t.id, label: t.label, marketing: t.marketing, subject: t.subject, blocks: T.BLOCKS.reduce((o, k) => { o[k] = t[k]; return o; }, {}) })),
     statuses: STATUSES, sends: await sends(env, {}), config: await (async () => { const p = await provider(env); return { configured: !!p.via, provider: p.via === "gmail" ? "Gmail (" + p.account + ")" : p.via === "resend" ? "Resend" : "", from: p.via === "gmail" ? ((/^(.*?)\s*</.exec(fromAddr(env)) || [])[1] || "FODO") + " <" + p.account + ">" : fromAddr(env), replyTo: replyTo(env), hourly: hourly(env), used: await usedThisHour(env), dupMinutes: DUP_MIN, attach: !!env.CHAT_KV, maxFiles: MAX_FILES, maxFileMB: 10, maxTotalMB: 15 }; })() };

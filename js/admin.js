@@ -6,7 +6,11 @@
   var A = window.FODO_ACCOUNT, root = document.getElementById("adm"); if (!A || !root) return;
   var esc = A.esc, inr = function (n) { return "₹" + Math.round(+n || 0).toLocaleString("en-IN"); }, $ = function (s, el) { return (el || document).querySelector(s); }, $$ = function (s, el) { return [].slice.call((el || document).querySelectorAll(s)); };
   var ME = null, OV = null;
-  var api = function (p, body) { return fetch("/api/admin/" + p, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) { return r.json().catch(function () { return { ok: false, reason: "Bad answer (" + r.status + ")" }; }).then(function (j) { j._status = r.status; return j; }); }, function () { return { ok: false, reason: "No connection." }; }); };
+  /* v56.7 every admin email sees only its own leads, calls, clients and campaigns; the main owner can choose whose data to view */
+  var VIEW = ""; try { VIEW = localStorage.getItem("fodo-admin-view") || ""; } catch (e) {}
+  var DOWN = null;   /* { sup, emails } from /api/admin/data-owners */
+  var vhdr = function (h) { if (VIEW) h["x-fodo-view"] = VIEW; return h; };
+  var api = function (p, body) { return fetch("/api/admin/" + p, { method: body === undefined ? "GET" : "POST", credentials: "same-origin", headers: vhdr(body === undefined ? {} : { "content-type": "application/json" }), body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) { return r.json().catch(function () { return { ok: false, reason: "Bad answer (" + r.status + ")" }; }).then(function (j) { j._status = r.status; return j; }); }, function () { return { ok: false, reason: "No connection." }; }); };
   var date = function (s, t) { if (!s) return "—"; var d = new Date(s); return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + (t ? " " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : ""); };
   var ago = function (s) { if (!s) return "never"; var m = (Date.now() - Date.parse(s)) / 6e4; return m < 1 ? "just now" : m < 60 ? Math.round(m) + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
   var KIND = { login_google: "Logged in · Google", login_email: "Logged in · email code", xray_start: "Started an X-Ray", xray_done: "Finished an X-Ray", xray_refund: "X-Ray refunded (site unreadable)", limit_hit: "Ran out of X-Rays", checkout: "Opened payment", paid: "Paid",
@@ -88,6 +92,7 @@
         if (j._status === 403) return gate("This dashboard is only for the FODO team. You are logged in as a customer account.", '<button class="btn ghost" id="ad-logout" type="button">Log out</button> <a class="btn" href="/">Go to fodo.co.in</a>');
         if (!j.ok) return gate(esc(j.reason || "Could not load."), "");
         ME = j; shell(); route();
+        api("data-owners").then(function (o) { if (o && o.ok) { DOWN = o; if (!o.sup && VIEW) { VIEW = ""; try { localStorage.removeItem("fodo-admin-view"); } catch (e) {} } if (o.sup && /^#li-/.test(location.hash)) route(); } });
       });
     });
   }
@@ -551,7 +556,15 @@
   };
   var echk = function (x) { var e = ECK[x.email_check]; return e && x.email ? ' <span class="ad-st ' + e[1] + '" title="' + esc(x.email_reason || "") + '">' + e[0] + "</span>" : ""; };
   var lnav = function (cur) { var T = [["li-dash", "Dashboard"], ["li-find", "Find businesses"], ["li-people", "Decision makers"], ["li-leads", "Leads & clients"], ["li-contacted", "Sent leads"], ["li-calls", "Calling tracker"], ["li-imports", "Client databases"], ["li-hot", "Hot leads"], ["li-audit", "Website audit"], ["li-analytics", "Analytics"], ["li-outreach", "Outreach"], ["li-sent", "Sent & replies"], ["li-settings", "Integrations"]];
-    return '<nav class="ad-li-tabs" aria-label="Lead Intelligence">' + T.map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' aria-current="page" class="on"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>"; };
+    return '<nav class="ad-li-tabs" aria-label="Lead Intelligence">' + T.map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' aria-current="page" class="on"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>" + viewPick(); };
+  /* v56.7 the main owner's "whose data" switch (everyone else only ever sees their own data, enforced on the server) */
+  var viewPick = function () {
+    if (!DOWN || !DOWN.sup) return '<p class="muted ad-li-own">Showing only your own data (' + esc((ME && ME.email) || "") + '). Other team emails cannot see it.</p>';
+    var o = function (v, l) { return '<option value="' + esc(v) + '"' + (v === VIEW ? " selected" : "") + ">" + esc(l) + "</option>"; };
+    return '<label class="ad-li-own ad-li-view">Showing data of <select id="li-view" class="ad-in" aria-label="Whose data to show">' + o("", "All emails") + o("mine", "Only mine (" + ((ME && ME.email) || "") + ")") +
+      DOWN.emails.filter(function (e) { return !ME || e !== ME.email; }).map(function (e) { return o(e, e); }).join("") + "</select></label>";
+  };
+  document.addEventListener("change", function (e) { if (e.target && e.target.id === "li-view") { VIEW = e.target.value; try { if (VIEW) localStorage.setItem("fodo-admin-view", VIEW); else localStorage.removeItem("fodo-admin-view"); } catch (x) {} if (typeof CQ !== "undefined") { CQ.page = undefined; } route(); } });
   /* ---------- v55.48 Calling tracker: call leads from your own SIM, log every call, never miss a follow-up ---------- */
   var CQ = { view: "all", phone: "has" };
   var ctDlg = function (cls, title, body) {
@@ -653,8 +666,9 @@
      the folder is remembered in this browser. Without folder access the file goes to Downloads. Nothing is uploaded. */
   var ctFS = !!(window.showDirectoryPicker && window.indexedDB);
   var ctIdb = function (op, val) { return new Promise(function (res) { try { var r = indexedDB.open("fodo-calls", 1); r.onupgradeneeded = function () { r.result.createObjectStore("kv"); }; r.onerror = function () { res(null); };
-    r.onsuccess = function () { try { var tx = r.result.transaction("kv", op === "get" ? "readonly" : "readwrite"), st = tx.objectStore("kv"), q = op === "get" ? st.get("recdir") : st.put(val, "recdir"); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; } catch (e) { res(null); } }; } catch (e) { res(null); } }); };
-  var CTDIR = null, ctDirLoaded = ctFS ? ctIdb("get").then(function (h) { CTDIR = h; return h; }) : Promise.resolve(null);
+    r.onsuccess = function () { try { var tx = r.result.transaction("kv", op === "get" ? "readonly" : "readwrite"), st = tx.objectStore("kv"), rk = "recdir:" + ((ME && ME.email) || ""), q = op === "get" ? st.get(rk) : st.put(val, rk); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; } catch (e) { res(null); } }; } catch (e) { res(null); } }); };
+  var CTDIR = null, ctDirP = null, ctDirFor = "";   /* v56.7 each admin email keeps its own recording folder in this browser */
+  var ctDirLoad = function () { var who = (ME && ME.email) || ""; if (!ctDirP || ctDirFor !== who) { ctDirFor = who; CTDIR = null; ctDirP = ctFS ? ctIdb("get").then(function (h) { CTDIR = h; return h; }) : Promise.resolve(null); } return ctDirP; };
   var ctPickDir = function () { return window.showDirectoryPicker({ id: "fodo-call-recordings", mode: "readwrite", startIn: "documents" }).then(function (h) { CTDIR = h; return ctIdb("put", h).then(function () { return h; }); }); };
   var ctDirOk = function (h, askNow) { var o = { mode: "readwrite" }; if (!h || !h.queryPermission) return Promise.resolve(false); return h.queryPermission(o).then(function (p) { if (p === "granted") return true; if (!askNow) return false; return h.requestPermission(o).then(function (p2) { return p2 === "granted"; }); }, function () { return false; }); };
   var ctDirLabel = function () { return CTDIR ? CTDIR.name : ctFS ? "Not chosen (files go to Downloads)" : "Downloads (this browser cannot pick a folder)"; };
@@ -669,6 +683,7 @@
   /* plays a recording from the folder on this computer */
   var ctPlay = function (box, c) {
     var fail = function (t) { box.innerHTML = '<span class="cf-status warn">' + esc(t) + "</span>"; };
+    if (!CTDIR && !box.__dirTried) { box.__dirTried = true; ctDirLoad().then(function () { ctPlay(box, c); }); return; }
     if (!CTDIR) { box.innerHTML = '<span class="muted">' + esc(c.rec_file) + '</span> <button type="button" class="btn sm ghost" data-pickdir>Choose recording folder</button>'; box.querySelector("[data-pickdir]").onclick = function () { ctPickDir().then(function () { ctPlay(box, c); }, function () {}); }; return; }
     ctDirOk(CTDIR, true).then(function (ok) {
       if (!ok) return fail("Allow access to the folder " + CTDIR.name + " to play recordings.");
@@ -747,7 +762,7 @@
     $$("[data-fu]", w).forEach(function (b) { b.onclick = function () { fuTouched = true; $w("#cc-fu").value = b.dataset.fu ? ctDayPlus(+b.dataset.fu) : ""; }; });
     $w("#cc-fu").onchange = function () { fuTouched = true; };
     var pd = $w("#cc-pickdir"); if (pd) pd.onclick = function () { ctPickDir().then(function () { $w("#cc-dir").textContent = ctDirLabel(); pd.textContent = "Change folder"; }, function () {}); };
-    ctDirLoaded.then(function () { var el = $w("#cc-dir"); if (el) el.textContent = ctDirLabel(); if (pd && CTDIR) pd.textContent = "Change folder"; });
+    ctDirLoad().then(function () { var el = $w("#cc-dir"); if (el) el.textContent = ctDirLabel(); if (pd && CTDIR) pd.textContent = "Change folder"; });
     if (!x.dial) { $w("#cc-call").disabled = true; $w("#cc-hint").textContent = "This lead has no phone number. Add one with Edit lead first."; }
     api("li/call-history/" + encodeURIComponent(x.id)).then(function (j) {
       var box = $w("#cc-prev"); if (!box) return; if (!j.ok) { box.innerHTML = '<span class="muted">Could not load earlier calls.</span>'; return; }
@@ -784,7 +799,7 @@
   /* Call log: every call with who was called, how long, the outcome and the recording */
   var CL = { range: "7d" };
   var liCallLog = function () {
-    var q = CL; ctDirLoaded.then(function () { return api("li/call-log?" + lqs(q)).then(function (j) {
+    var q = CL; ctDirLoad().then(function () { return api("li/call-log?" + lqs(q)).then(function (j) {
       var shell = function (inner) { return head("Calling tracker", "Every call with the lead, how long it lasted, the outcome and the recording.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button>' + (ctFS ? ' <button type="button" class="btn sm ghost" id="cl-dir">Recording folder: ' + esc(CTDIR ? CTDIR.name : "choose") + "</button>" : "") + ' <button type="button" class="btn sm" id="ct-nextlead">Call next lead</button>') + lnav("li-calls") +
         '<div class="chips ad-li-stg" role="tablist"><button type="button" class="chip" data-cv="all" aria-pressed="false">All leads</button><button type="button" class="chip" data-cv="due" aria-pressed="false">Due follow-ups</button><button type="button" class="chip" data-cv="log" aria-pressed="true">Call log</button></div>' + inner; };
       if (!j.ok) { $("#ad-view").innerHTML = shell('<div class="panel ad-card"><p class="cf-status warn">' + esc(j.reason || "Could not load the call log.") + "</p></div>"); wireTop(); return; }
@@ -823,7 +838,7 @@
       if (!j.ok) { $("#ad-view").innerHTML = head("Calling tracker", "") + lnav("li-calls") + '<div class="panel ad-card"><p class="cf-status warn">' + esc(j.reason || "Could not load the calling list.") + "</p></div>"; return; }
       CT_OUT = j.outcomes || []; var L = j.leads || [], S = j.stats || {}, n = function (v) { return Number(v || 0).toLocaleString("en-IN"); }, byId = {}; L.forEach(function (x) { byId[x.id] = x; });
       var o = function (v, l, cur) { return '<option value="' + esc(v) + '"' + (v === (cur || "") ? " selected" : "") + ">" + esc(l) + "</option>"; };
-      $("#ad-view").innerHTML = head("Calling tracker", "Call leads from your own SIM, log every call and never miss a follow-up. It uses the same leads as Leads &amp; clients, and the whole team sees the same call history.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button> <button type="button" class="btn sm" id="ct-nextlead">Call next lead</button> <button type="button" class="btn sm ghost" id="ct-exp">Export calls CSV</button> <button type="button" class="btn sm ghost" id="ct-imp">Import Excel / CSV</button> <button type="button" class="btn sm" id="ct-add">+ Add lead</button>') + lnav("li-calls") +
+      $("#ad-view").innerHTML = head("Calling tracker", "Call leads from your own SIM, log every call and never miss a follow-up. It uses the same leads as Leads &amp; clients. Your leads and calls are yours: other team emails cannot see them.", '<button type="button" class="btn sm ghost" id="ct-setup">Phone Link setup</button> <button type="button" class="btn sm" id="ct-nextlead">Call next lead</button> <button type="button" class="btn sm ghost" id="ct-exp">Export calls CSV</button> <button type="button" class="btn sm ghost" id="ct-imp">Import Excel / CSV</button> <button type="button" class="btn sm" id="ct-add">+ Add lead</button>') + lnav("li-calls") +
         '<div class="ad-kpis ad-ct-kpis">' + K(n(S.leads), "Total leads") + K(n(S.today), "Calls today") + K(n(S.due), "Follow-ups due", "", S.due ? "bad" : "") + K(n(S.won), "Won leads", "", "ok") + '</div><div id="ct-impbox"></div>' +
         '<div class="chips ad-li-stg" role="tablist"><button type="button" class="chip" data-cv="all" aria-pressed="' + (q.view !== "due") + '">All leads</button><button type="button" class="chip" data-cv="due" aria-pressed="' + (q.view === "due") + '">Due follow-ups <b>' + n(S.due) + '</b></button><button type="button" class="chip" data-cv="log" aria-pressed="false">Call log</button></div>' +
         '<div class="ad-li-filt"><input id="ct-q" class="ad-in" placeholder="Search name, contact, phone, city, ID" aria-label="Search leads" value="' + esc(q.q || "") + '"><select id="ct-outcome" class="ad-in" aria-label="Lead status">' + o("", "All statuses", q.outcome) + o("none", "Not called yet", q.outcome) + CT_OUT.map(function (v) { return o(v, v, q.outcome); }).join("") + '</select><select id="ct-phone" class="ad-in" aria-label="Phone availability">' + o("", "All phone statuses", q.phone) + o("has", "Has phone", q.phone) + o("none", "Needs phone", q.phone) + "</select>" + (q.q || q.outcome || q.phone !== "has" ? '<button type="button" class="btn sm ghost" id="ct-clear">Reset</button>' : "") + "</div>" +

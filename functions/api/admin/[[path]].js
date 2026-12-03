@@ -17,7 +17,7 @@ import { helpGet, helpPost } from "../../_lib/help-admin.js";
 import { getSiteCfg, saveSiteCfg, SITE_DEFAULTS, listLeads, updateLead, LEAD_STATUS } from "../../_lib/sitecfg.js";
 import { bgOn, bdb } from "../../_lib/bg.js";
 import { PRODUCTS } from "../../_lib/products.js";
-import { json, accountsOn, db, sessionUser, sameOrigin, isOwner, logEvent, cleanEmail, nowIso, activePlan, extraFeatures, randId } from "../../_lib/accounts.js";
+import { json, accountsOn, db, sessionUser, sameOrigin, isOwner, logEvent, cleanEmail, nowIso, activePlan, extraFeatures, randId, OWNER_EMAILS } from "../../_lib/accounts.js";
 import { PLANS, FEATURE_INFO, ORDER } from "../../_lib/plans.js";
 import { log } from "../../_lib/xray-core.js";
 import { report as trafficReport } from "../../_lib/traffic.js";
@@ -39,7 +39,7 @@ const clean = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u001f<>]/g,
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
 
 export async function onRequest(ctx) {
-  const { request, env, params } = ctx, path = [].concat(params.path || []), m = request.method;
+  const { request, params } = ctx, path = [].concat(params.path || []), m = request.method; let env = ctx.env;
   try {
     if (!accountsOn(env)) return json({ ok: false, disabled: true, reason: "Accounts are not switched on yet." }, 503);
     await applyConfig(env);
@@ -50,6 +50,11 @@ export async function onRequest(ctx) {
     const role = isOwner(u) ? "owner" : row ? (row.role === "admin" ? "admin" : "viewer") : null, canEdit = role === "owner" || role === "admin";
     if (!role) return json({ ok: false, forbidden: true, reason: "This dashboard is only for the FODO team." }, 403);
     const p0 = path[0] || "", q = new URL(request.url).searchParams;
+    /* v56.7 each admin email works only on its own leads, calls, clients, sends and campaigns; the main owner may view everyone's (header x-fodo-view) */
+    const scope = LI.scopeFor(u.email, request.headers.get("x-fodo-view"));
+    if (["li", "outreach", "pitch", "campaigns"].indexOf(p0) > -1) env = LI.withScope(env, scope);
+    if (m === "GET" && p0 === "data-owners") { if (!scope.sup) return json({ ok: true, sup: false, emails: [u.email] });
+      const r = await d.prepare("SELECT email FROM acct_admins ORDER BY email").all(); return json({ ok: true, sup: true, emails: [...new Set([LI.SUPER_OWNER].concat(OWNER_EMAILS || [], (r.results || []).map((x) => String(x.email || "").toLowerCase())).filter(Boolean))] }); }
     if (m === "GET") {
       if (["help", "mail", "mailone", "chats", "chat"].indexOf(p0) > -1) { const hr = await helpGet(env, path, q, role); if (hr) return hr; }   // v20 help desk
       if (p0 === "me") return json({ ok: true, role, email: u.email, name: u.name, plans: ORDER.map((id) => ({ id, name: PLANS[id].name, price: PLANS[id].price })), features: Object.keys(FEATURE_INFO).map((id) => ({ id, label: FEATURE_INFO[id].label })) });

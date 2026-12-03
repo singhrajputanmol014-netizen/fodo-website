@@ -83,8 +83,10 @@ ok(!/<script/i.test(H) && !/ on[a-z]+=/i.test(H) && !/—/.test(H) && !/\bfree\b
 /* sending gates */
 ok((await PP(CID + "/send", {})).j.needConfirm === true && mails.length === 0, "a real send needs explicit confirmation");
 ok((await PP(CID + "/send", { confirm: true })).j.needTest === true && mails.length === 0, "the real send is blocked until a test went to the admin");
-const ts = (await PP(CID + "/test", {}, "adm")).j;
-ok(ts.ok && mails.length === 1 && mails[0].body.to[0] === "rohit@fodo.co.in" && /^\[TEST\] /.test(mails[0].body.subject) && ts.campaign.tested === true, "test goes to the admin's own email, marked [TEST]");
+/* v56.7 a campaign belongs to the email that made it: another admin email cannot open, test or send it */
+ok((await PP(CID + "/test", {}, "adm")).status === 404 && (await PP(CID + "/send", { confirm: true }, "adm")).status === 404 && !(await PP("", undefined, "adm")).j.campaigns.some((c) => c.id === CID) && mails.length === 0, "another admin email cannot see, test or send this campaign");
+const ts = (await PP(CID + "/test", {}, "o")).j;
+ok(ts.ok && mails.length === 1 && mails[0].body.to[0] === "anmol@fodo.co.in" && /^\[TEST\] /.test(mails[0].body.subject) && ts.campaign.tested === true, "test goes to the admin's own email, marked [TEST]");
 ok(mails[0].body.attachments && mails[0].body.attachments[0].filename === "FODO-Studio-Pitch.pdf" && mails[0].body.attachments[0].content === PDF, "the PDF presentation is attached");
 await PP("save", { id: CID, name: "GTA 6 clippers", pres: { id: pres.attachment.id }, subject: "{first_name}, a new way to clip", copy: sv.campaign.copy });
 ok((await PP(CID + "/send", { confirm: true })).j.needTest === true, "editing the campaign after the test needs a new test");

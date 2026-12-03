@@ -108,7 +108,7 @@ ok(/CT_FU = \{ "No answer": 1, "Callback requested": 1, Interested: 2, "Proposal
 ok(!/onclick="|onsubmit="/.test(CC) && !/<script/i.test(CC), "no inline handlers (CSP)");
 ok(!/—/.test(CC), "no long dash in the console text");
 ok(/\.ad-cc-timer/.test(AC) && /\.ad-cl-kpis/.test(AC) && /#cc-rec\.on/.test(AC), "console and Call log styles");
-ok(/SCHEMA_VERSION = "56\.6"/.test(SJ) && /ADD COLUMN rec_file TEXT/.test(LJ) && /ADD COLUMN duration INTEGER/.test(LJ) && !/callrec\//.test(LJ), "schema version bumped, additive columns, no server audio storage");
+ok((+((SJ.match(/SCHEMA_VERSION = "([\d.]+)"/) || [])[1] || 0) >= 56.6) && /ADD COLUMN rec_file TEXT/.test(LJ) && /ADD COLUMN duration INTEGER/.test(LJ) && !/callrec\//.test(LJ), "schema version bumped, additive columns, no server audio storage");
 ok(/TEL and choose Phone Link/.test(AJ) && /Always allow/.test(AJ), "Phone Link setup explains the default TEL app and Chrome's Always allow");
 
 console.log(`\nv56.6 call console: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -22,6 +22,8 @@ import { safeFetch, outbound, regDomain, normSearch, providers } from "./xray-co
 import { freePlaces, knownArea } from "./free-places.js";
 import { googleSearch } from "../api/competitors.js";
 import * as SCH from "./schema.js";
+import { SUPER_OWNER, okEmail, scopeFor, withScope, scopeOf, sq, ownerOf, vw, acc, AND, WHR, viewEmail, ownIs } from "./ownscope.js";
+export { SUPER_OWNER, scopeFor, withScope, ownerOf } from "./ownscope.js";
 
 const err = (m, s) => Object.assign(new Error(m), { status: s || 400 });
 const all = async (d, sql, ...a) => (await d.prepare(sql).bind(...a).all()).results || [];
@@ -98,7 +100,20 @@ const MIG = ["ALTER TABLE li_businesses ADD COLUMN email_check TEXT", "ALTER TAB
   "ALTER TABLE li_calls ADD COLUMN duration INTEGER", "ALTER TABLE li_calls ADD COLUMN started_at TEXT", "ALTER TABLE li_calls ADD COLUMN dialed TEXT",
   "ALTER TABLE li_calls ADD COLUMN rec_file TEXT", "ALTER TABLE li_calls ADD COLUMN rec_bytes INTEGER", "ALTER TABLE li_calls ADD COLUMN rec_mime TEXT", "ALTER TABLE li_calls ADD COLUMN rec_secs INTEGER",
   "CREATE INDEX IF NOT EXISTS li_calls_out ON li_calls(outcome, at)",
-  "CREATE INDEX IF NOT EXISTS li_biz_follow ON li_businesses(call_follow)", "CREATE INDEX IF NOT EXISTS li_biz_callst ON li_businesses(archived, call_status)", "CREATE INDEX IF NOT EXISTS li_biz_arch_new ON li_businesses(archived, created_at)"];
+  "CREATE INDEX IF NOT EXISTS li_biz_follow ON li_businesses(call_follow)", "CREATE INDEX IF NOT EXISTS li_biz_callst ON li_businesses(archived, call_status)", "CREATE INDEX IF NOT EXISTS li_biz_arch_new ON li_businesses(archived, created_at)",
+  /* v56.7 every admin email owns its own leads (and through them contacts, calls, outreach, replies, audits); data from before v56.7 belongs to the main owner */
+  "ALTER TABLE li_businesses ADD COLUMN owner_email TEXT", "UPDATE li_businesses SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "ALTER TABLE li_jobs ADD COLUMN owner_email TEXT", "UPDATE li_jobs SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "ALTER TABLE li_runs ADD COLUMN owner_email TEXT", "UPDATE li_runs SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "ALTER TABLE li_activity ADD COLUMN owner_email TEXT", "UPDATE li_activity SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL",
+  "CREATE INDEX IF NOT EXISTS li_biz_own_score ON li_businesses(owner_email, archived, score)", "CREATE INDEX IF NOT EXISTS li_biz_own_new ON li_businesses(owner_email, archived, created_at)",
+  /* only two owner indexes: on D1 every index costs one more row write per lead (free plan: 100,000 a day); look-ups by domain / phone / follow-up keep their own indexes */
+  "CREATE INDEX IF NOT EXISTS li_act_own ON li_activity(owner_email, id)", "CREATE INDEX IF NOT EXISTS li_runs_own ON li_runs(owner_email, at)"];
+/* ---------------- v56.7 data per admin email (helpers in ownscope.js) ---------------- */
+async function bizOf(d, env, id, cols) { const b = await one(d, "SELECT " + (cols || "*") + " FROM li_businesses WHERE id=?1" + AND(acc(env)), String(id || "")); if (!b) throw err("Lead not found.", 404); return b; }
+export const leadOwned = (env, id) => ldb(env).then((d) => bizOf(d, env, id, "id, owner_email"));
+const ck = (env) => { const S = scopeOf(env); return S ? (S.sup ? "s:" + (S.view || "*") : "u:" + S.email) : "*"; };   /* cache keys per view */
+
 export async function ldb(env) {
   const d = await adb(env); if (!d) throw err("Database not connected.", 503);
   await SCH.setup(d, "leadintel", async () => { await SCH.ddl(d, DDL); await SCH.alters(d, MIG); });
@@ -106,7 +121,7 @@ export async function ldb(env) {
 }
 async function usage(d, api, ok) { try { await run(d, "INSERT INTO li_usage (day, api, calls, errors) VALUES (?1,?2,1,?3) ON CONFLICT(day, api) DO UPDATE SET calls=calls+1, errors=errors+?3", nowIso().slice(0, 10), api, ok ? 0 : 1); } catch (e) {} }
 async function act(d, kind, bid, detail, by) { try { await run(d, "UPDATE li_kv SET v=NULL, exp=1 WHERE exp>1 AND (k LIKE 'li:c:%' OR k LIKE 'li:calln:%')"); } catch (e) {}   /* v55.49 a change to the leads drops the cached counts */
-  try { await run(d, "INSERT INTO li_activity (kind, business_id, detail, by_email, at) VALUES (?1,?2,?3,?4,?5)", kind, bid || null, clip(detail, 600), clip(by, 254), nowIso()); } catch (e) {} }
+  try { await run(d, "INSERT INTO li_activity (kind, business_id, detail, by_email, at, owner_email) VALUES (?1,?2,?3,?4,?5,COALESCE((SELECT owner_email FROM li_businesses WHERE id=?2),?6))", kind, bid || null, clip(detail, 600), clip(by, 254), nowIso(), okEmail(String(by || "").toLowerCase()) ? String(by).toLowerCase() : SUPER_OWNER); } catch (e) {} }
 
 /* ---------------- keys for de-duplication ---------------- */
 export const domainOf = (u) => { try { const h = new URL(/^https?:/i.test(u) ? u : "https://" + u).hostname.toLowerCase(); return regDomain(h); } catch (e) { return ""; } };
@@ -158,11 +173,12 @@ async function discover(env, d, f) {
   } catch (e) { await usage(d, "openstreetmap", false); errors.push("OpenStreetMap: " + String((e.tried && e.tried.join("; ")) || e.message || e).slice(0, 200)); }
   return { source: placesKey(env) ? "google_places" : "openstreetmap", errors, results: [] };
 }
-export async function findDuplicate(d, b) {
-  if (b.place_id) { const r = await one(d, "SELECT id FROM li_businesses WHERE place_id=?1", b.place_id); if (r) return r.id; }
-  if (b.domain) { const r = await one(d, "SELECT id FROM li_businesses WHERE domain=?1", b.domain); if (r) return r.id; }
-  if (b.phone_key) { const r = await one(d, "SELECT id FROM li_businesses WHERE phone_key=?1", b.phone_key); if (r) return r.id; }
-  if (b.name_key) { const r = await one(d, "SELECT id FROM li_businesses WHERE name_key=?1", b.name_key); if (r) return r.id; }
+export async function findDuplicate(d, b, owner) {   /* v56.7 a duplicate is only one of the same person's own leads */
+  const o = AND(owner ? ownIs("", owner) : "");
+  if (b.place_id) { const r = await one(d, "SELECT id FROM li_businesses WHERE place_id=?1" + o, b.place_id); if (r) return r.id; }
+  if (b.domain) { const r = await one(d, "SELECT id FROM li_businesses WHERE domain=?1" + o, b.domain); if (r) return r.id; }
+  if (b.phone_key) { const r = await one(d, "SELECT id FROM li_businesses WHERE phone_key=?1" + o, b.phone_key); if (r) return r.id; }
+  if (b.name_key) { const r = await one(d, "SELECT id FROM li_businesses WHERE name_key=?1" + o, b.name_key); if (r) return r.id; }
   return null;
 }
 /* run one search: discover → filter → de-duplicate → save. Returns the run summary (also logged in li_runs). */
@@ -176,15 +192,15 @@ export async function search(env, filters, by, jobId) {
     if (!b.name) continue;
     if (!passes(f, b)) { skipped.push(b.name); continue; }
     b.domain = siteDomain(b.website); b.phone_key = phoneKey(b.phone); b.name_key = nameKey(b.name, f.city || f.locality);
-    const dup = await findDuplicate(d, b);
+    const dup = await findDuplicate(d, b, ownerOf(env));
     if (dup) {   // incremental update: fill gaps only, never overwrite researched data
       await run(d, "UPDATE li_businesses SET website=COALESCE(NULLIF(website,''),?2), domain=COALESCE(NULLIF(domain,''),?3), phone=COALESCE(NULLIF(phone,''),?4), phone_key=COALESCE(NULLIF(phone_key,''),?5), rating=COALESCE(?6,rating), reviews=COALESCE(?7,reviews), maps_url=COALESCE(NULLIF(maps_url,''),?8), updated_at=?9 WHERE id=?1",
         dup, b.website, b.domain, b.phone, b.phone_key, b.rating, b.reviews, b.maps_url, t);
       dupes.push({ id: dup, name: b.name }); continue;
     }
     const id = "LI-" + randId(8).toUpperCase();
-    await run(d, "INSERT INTO li_businesses (id,name,industry,sub_industry,category,address,locality,city,state,country,lat,lng,website,domain,phone,phone_key,name_key,maps_url,place_id,rating,reviews,biz_status,source,source_ref,search_id,score,priority,status,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,NULL,NULL,'new',?26,?26)",
-      id, b.name, f.industry, f.sub_industry, b.category, b.address, f.locality, f.city, f.state, f.country, b.lat ?? null, b.lng ?? null, b.website, b.domain, b.phone, b.phone_key, b.name_key, b.maps_url, b.place_id || null, b.rating, b.reviews, b.biz_status, found.source, b.source_ref, rid, t);
+    await run(d, "INSERT INTO li_businesses (id,name,industry,sub_industry,category,address,locality,city,state,country,lat,lng,website,domain,phone,phone_key,name_key,maps_url,place_id,rating,reviews,biz_status,source,source_ref,search_id,score,priority,status,created_at,updated_at,owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,NULL,NULL,'new',?26,?26,?27)",
+      id, b.name, f.industry, f.sub_industry, b.category, b.address, f.locality, f.city, f.state, f.country, b.lat ?? null, b.lng ?? null, b.website, b.domain, b.phone, b.phone_key, b.name_key, b.maps_url, b.place_id || null, b.rating, b.reviews, b.biz_status, found.source, b.source_ref, rid, t, ownerOf(env));
     if (b.phone) await addContact(d, id, "phone", "Business phone", b.phone, b.maps_url || b.source_ref, found.source === "google_places" ? "listed on Google Maps" : "listed on OpenStreetMap");
     if (b.maps_url) await addContact(d, id, "maps", "Google Maps", b.maps_url, b.maps_url, "listing");
     if (b.website) await addContact(d, id, "website", "Official website", b.website, b.maps_url || b.source_ref, "listed by " + (found.source === "google_places" ? "Google Maps" : "OpenStreetMap"));
@@ -195,8 +211,8 @@ export async function search(env, filters, by, jobId) {
     added.push({ id, name: b.name });
   }
   const ms = Date.now() - t0;
-  await run(d, "INSERT INTO li_runs (id, job_id, filters, source, found, added, dupes, filtered, errors, by_email, at, ms) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-    rid, jobId || null, JSON.stringify(f), found.source, found.results.length, added.length, dupes.length, skipped.length, JSON.stringify(found.errors), clip(by, 254), t, ms);
+  await run(d, "INSERT INTO li_runs (id, job_id, filters, source, found, added, dupes, filtered, errors, by_email, at, ms, owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+    rid, jobId || null, JSON.stringify(f), found.source, found.results.length, added.length, dupes.length, skipped.length, JSON.stringify(found.errors), clip(by, 254), t, ms, ownerOf(env));
   if (found.errors.length) await act(d, "error", null, "Search " + rid + ": " + found.errors.join(" | "), by);
   return { run: rid, source: found.source, query: queryOf(f), area: areaOf(f), found: found.results.length, added, duplicates: dupes, filtered: skipped.length, errors: found.errors, ms };
 }
@@ -451,7 +467,7 @@ async function aiRun(env, system, user, max) {
 
 /* research one business end to end (safe to repeat; replaces its previous research rows) */
 export async function research(env, id, by) {
-  const d = await ldb(env), b = await one(d, "SELECT * FROM li_businesses WHERE id=?1", String(id || ""));
+  const d = await ldb(env), b = await one(d, "SELECT * FROM li_businesses WHERE id=?1" + AND(acc(env)), String(id || ""));
   if (!b) throw err("Lead not found.", 404);
   const t = nowIso(), notes = [], people = [];
   let c = null, socials = {}, pages = [];
@@ -500,7 +516,7 @@ export async function research(env, id, by) {
   const doms = [...new Set(contacts.filter((x) => x.kind === "email").map((x) => x.value.split("@")[1]))].slice(0, 3);
   for (const dm of doms) { const st = await mxCheck(env, d, dm); await run(d, "UPDATE li_contacts SET status=status || ' · ' || ?3, checked_at=?4 WHERE business_id=?1 AND kind='email' AND value LIKE ?2 AND status NOT LIKE '%MX%' AND status NOT LIKE '%mail server%'", b.id, "%@" + dm, st, t); }
   const contacts2 = await all(d, "SELECT * FROM li_contacts WHERE business_id=?1", b.id);
-  const branches = b.name_key ? ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE substr(name_key,1,instr(name_key,'|'))=?1", b.name_key.split("|")[0] + "|")) || {}).n || 1 : 1;
+  const branches = b.name_key ? ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE substr(name_key,1,instr(name_key,'|'))=?1 AND owner_email IS ?2", b.name_key.split("|")[0] + "|", b.owner_email || null)) || {}).n || 1 : 1;
   const ctx = { branches };
   const allPeople = await all(d, "SELECT * FROM li_people WHERE business_id=?1", b.id);
   const sc = scoreLead(b, c, allPeople, contacts2, ctx), findings = c ? auditFindings(c, !!b.website) : auditFindings({}, false);
@@ -523,7 +539,7 @@ export async function research(env, id, by) {
 
 /* ---------------- read / list / edit ---------------- */
 export async function lead(env, id) {
-  const d = await ldb(env), b = await one(d, "SELECT * FROM li_businesses WHERE id=?1", String(id || "")); if (!b) throw err("Lead not found.", 404);
+  const d = await ldb(env), b = await bizOf(d, env, id);
   const au = await one(d, "SELECT * FROM li_audits WHERE business_id=?1", b.id), sc = await one(d, "SELECT * FROM li_scores WHERE business_id=?1 ORDER BY id DESC LIMIT 1", b.id);
   const unsub = b.email ? !!(await one(d, "SELECT email FROM camp_unsub WHERE email=?1", b.email).catch(() => null)) : false;
   const contacts = await all(d, "SELECT kind,label,value,source_url,status,checked_at FROM li_contacts WHERE business_id=?1 ORDER BY kind", b.id);
@@ -540,7 +556,7 @@ export async function lead(env, id) {
 /* v55.49 score and newest walk an index (archived, score) / (archived, created_at) and stop after one page; a ", id" tie-break or COALESCE() made SQLite sort every lead on each click */
 const SORTS = { score: "score DESC", newest: "created_at DESC", name: "name COLLATE NOCASE, id", updated: "updated_at DESC, id", reviews: "COALESCE(reviews,-1) DESC, id" };
 /* v55.49 small results that cost a full pass over the leads (counts, dashboard, database cards) are kept for a few minutes */
-async function cached(env, key, ttl, fn) { const k = "li:c:" + key; try { const c = await kget(env, k); if (c) return JSON.parse(c); } catch (e) {} const v = await fn(); try { await kput(env, k, JSON.stringify(v), ttl); } catch (e) {} return v; }
+async function cached(env, key, ttl, fn) { const k = "li:c:" + ck(env) + ":" + key; try { const c = await kget(env, k); if (c) return JSON.parse(c); } catch (e) {} const v = await fn(); try { await kput(env, k, JSON.stringify(v), ttl); } catch (e) {} return v; }
 async function uncache(env) { try { const d = await ldb(env); await run(d, "UPDATE li_kv SET v=NULL, exp=1 WHERE k LIKE 'li:c:%' OR k LIKE 'li:calln:%'"); } catch (e) {} }
 /* v55.49 the free D1 plan allows 100,000 row writes a day for the whole site; a big import is the one thing that can use them all and stop every page, so imports count what they write and stop early */
 const WRITE_DAY = () => "li:w:" + nowIso().slice(0, 10);
@@ -553,6 +569,7 @@ export async function list(env, q) {
   try { await syncSent(env, d); } catch (e) {}
   const add = (sql, v) => { a.push(v); w.push(sql.replace(/\?/g, "?" + a.length)); };
   if (q.archived === "1") w.push("archived=1"); else w.push("archived=0");
+  if (vw(env)) w.unshift(vw(env));   /* v56.7 only this person's leads (the main owner: everyone's or the chosen email's) */
   if (q.q) { const s = "%" + clip(q.q, 80).toLowerCase() + "%"; a.push(s); const n = a.length; w.push("(lower(name) LIKE ?" + n + " OR lower(COALESCE(website,'')) LIKE ?" + n + " OR lower(COALESCE(owner_name,'')) LIKE ?" + n + " OR lower(COALESCE(email,'')) LIKE ?" + n + " OR lower(id) LIKE ?" + n + ")"); }
   if (q.industry) add("industry=?", clip(q.industry, 80));
   if (q.city) add("lower(city)=?", clip(q.city, 80).toLowerCase());
@@ -581,7 +598,7 @@ export async function list(env, q) {
   const rows = await all(d, "SELECT id,name,industry,sub_industry,category,locality,city,website,phone,email,whatsapp,owner_name,owner_role,owner_conf,score,priority,status,source,source_ref,email_check,email_reason,rating,reviews,researched_at,created_at,updated_at,archived FROM li_businesses" + (walk ? where.replace(/ status( IN \(| NOT IN \(|=\?)/g, " +status$1") : where) + " ORDER BY " + (SORTS[q.sort] || SORTS.score) + " LIMIT " + lim + " OFFSET " + (page - 1) * lim, ...a);
   const tot = async () => ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + where, ...a)) || {}).n || 0;
   const total = q.q ? await tot() : await cached(env, "n:" + JSON.stringify([w, a]), 120, tot);
-  const S = await sentMap(d, rows.map((r) => r.email)); rows.forEach((r) => { const m = r.email && S[String(r.email).toLowerCase()]; if (m) { if (m.at) { r.sent_at = m.at; r.sent_via = m.via; } if (m.seen_at) { r.seen_at = m.seen_at; r.seen_last = m.seen_last; r.opens = m.opens; } else if (m.seen_bot) r.seen_bot = true; } });
+  const S = await sentMap(d, rows.map((r) => r.email), viewEmail(env)); rows.forEach((r) => { const m = r.email && S[String(r.email).toLowerCase()]; if (m) { if (m.at) { r.sent_at = m.at; r.sent_via = m.via; } if (m.seen_at) { r.seen_at = m.seen_at; r.seen_last = m.seen_last; r.opens = m.opens; } else if (m.seen_bot) r.seen_bot = true; } });
   const miss = rows.filter((r) => !r.sent_at && r.status === "email_sent").map((r) => r.id);
   if (miss.length) { try { const H = {}; ((await d.prepare("SELECT business_id AS b, MAX(at) AS at FROM li_outreach WHERE to_status='email_sent' AND business_id IN (SELECT value FROM json_each(?1)) GROUP BY business_id").bind(JSON.stringify(miss)).all()).results || []).forEach((h) => { H[h.b] = h.at; }); rows.forEach((r) => { if (!r.sent_at && H[r.id]) { r.sent_at = H[r.id]; r.sent_via = "Lead page"; } }); } catch (e) {} }
   return { leads: rows, total, page, pages: Math.max(1, Math.ceil(total / lim)), per: lim, stages: stageCounts };
@@ -596,17 +613,18 @@ async function kget(env, k) {
 async function kput(env, k, v, ttlSec) { const d = await ldb(env); await d.prepare("INSERT INTO li_kv (k, v, exp) VALUES (?1, ?2, ?3) ON CONFLICT(k) DO UPDATE SET v=excluded.v, exp=excluded.exp").bind(k, String(v), ttlSec ? Date.now() + ttlSec * 1000 : null).run(); }
 async function kdel(env, k) { const d = await ldb(env); await d.prepare("INSERT INTO li_kv (k, v, exp) VALUES (?1, NULL, 1) ON CONFLICT(k) DO UPDATE SET v=NULL, exp=1").bind(k).run(); }   /* a tombstone so the old KV value is not read back */
 const HUMAN_OPEN = "(julianday(last_open) - julianday(at)) * 86400 > 60";   /* v55.40 */
-const OPENED_SQL = "lower(email) IN (SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND opened_at IS NOT NULL AND " + HUMAN_OPEN + ")";
+const OPENED_SQL = "lower(email) IN (SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND opened_at IS NOT NULL AND " + HUMAN_OPEN + " AND COALESCE(cm_sends.owner_email,'anmol@fodo.co.in')=COALESCE(li_businesses.owner_email,'anmol@fodo.co.in'))";   /* v56.7 only emails this lead's owner sent */
 /* v55.32 which of these emails already got an email from FODO (lead emails, client emails, Bulk pitch, Email campaigns); tests excluded */
-async function sentMap(d, emails) {
+async function sentMap(d, emails, owner) {   /* v56.7 owner: only what that email sent (null = everyone, the main owner's "all" view) */
   const E = [...new Set(emails.filter(Boolean).map((e) => String(e).toLowerCase()))], out = {}; if (!E.length) return out;
   const put = (e, at, via) => { e = String(e || "").toLowerCase(); if (e && (!out[e] || String(at) > String(out[e].at))) out[e] = { at, via }; };
-  const Q = [["SELECT email AS e, MAX(at) AS at FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Email"],
-    ["SELECT email AS e, MAX(at) AS at FROM cm_pitch_rcpt WHERE status='sent' AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Bulk pitch"],
-    ["SELECT email AS e, MAX(sent_at) AS at FROM camp_recips WHERE status='sent' AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Email campaign"]];
+  const O = owner ? " AND COALESCE(owner_email,'" + SUPER_OWNER + "')=" + sq(owner) : "", OC = (t) => owner ? " AND COALESCE((SELECT owner_email FROM " + t + " WHERE id=campaign_id),'" + SUPER_OWNER + "')=" + sq(owner) : "";   /* a row without an owner is the main owner's */
+  const Q = [["SELECT email AS e, MAX(at) AS at FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0" + O + " AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Email"],
+    ["SELECT email AS e, MAX(at) AS at FROM cm_pitch_rcpt WHERE status='sent'" + OC("cm_pitch") + " AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Bulk pitch"],
+    ["SELECT email AS e, MAX(sent_at) AS at FROM camp_recips WHERE status='sent'" + OC("camp_campaigns") + " AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)", "Email campaign"]];
   for (const [sql, via] of Q) { try { ((await d.prepare(sql).bind(JSON.stringify(E)).all()).results || []).forEach((r) => put(r.e, r.at, via)); } catch (e) { /* that product's tables are not set up yet */ } }
   /* v55.35 opened; v55.40 an open in the first minute after sending is a mail scanner / image proxy, not a person: kept apart as "bot" */
-  try { ((await d.prepare("SELECT lower(email) AS e, MIN(CASE WHEN " + HUMAN_OPEN + " THEN opened_at END) AS o, MAX(CASE WHEN " + HUMAN_OPEN + " THEN last_open END) AS l, SUM(CASE WHEN " + HUMAN_OPEN + " THEN COALESCE(opens,0) ELSE 0 END) AS n, COUNT(*) AS any FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND opened_at IS NOT NULL AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)").bind(JSON.stringify(E)).all()).results || [])
+  try { ((await d.prepare("SELECT lower(email) AS e, MIN(CASE WHEN " + HUMAN_OPEN + " THEN opened_at END) AS o, MAX(CASE WHEN " + HUMAN_OPEN + " THEN last_open END) AS l, SUM(CASE WHEN " + HUMAN_OPEN + " THEN COALESCE(opens,0) ELSE 0 END) AS n, COUNT(*) AS any FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND opened_at IS NOT NULL" + O + " AND lower(email) IN (SELECT value FROM json_each(?1)) GROUP BY lower(email)").bind(JSON.stringify(E)).all()).results || [])
     .forEach((r) => { out[r.e] = Object.assign(out[r.e] || {}, r.l ? { seen_at: r.o || r.l, seen_last: r.l, opens: r.n } : { seen_bot: true }); }); } catch (e) {}
   return out;
 }
@@ -614,14 +632,16 @@ async function sentMap(d, emails) {
 export async function syncSent(env, d, force) {
   if (!force && (await kget(env, "li:sentsync"))) return 0; await kput(env, "li:sentsync", "1", 1800);   /* v55.38 every 30 min; KV writes are limited too */
   let n = 0; const t = nowIso();
-  for (const src of ["SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0", "SELECT lower(email) FROM cm_pitch_rcpt WHERE status='sent'", "SELECT lower(email) FROM camp_recips WHERE status='sent'"]) {
+  /* v56.7 a send moves only the sender's own leads */
+  const LO = "COALESCE(li_businesses.owner_email,'" + SUPER_OWNER + "')", XO = (a) => "COALESCE(" + a + ".owner_email,'" + SUPER_OWNER + "')";   /* a row without an owner is the main owner's */
+  for (const src of ["SELECT lower(email) FROM cm_sends WHERE status='sent' AND COALESCE(test,0)=0 AND " + XO("cm_sends") + "=" + LO, "SELECT lower(r.email) FROM cm_pitch_rcpt r LEFT JOIN cm_pitch p ON p.id=r.campaign_id WHERE r.status='sent' AND " + XO("p") + "=" + LO, "SELECT lower(r.email) FROM camp_recips r LEFT JOIN camp_campaigns c ON c.id=r.campaign_id WHERE r.status='sent' AND " + XO("c") + "=" + LO]) {
     try { const r = await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?1 WHERE status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND lower(email) IN (" + src + ")").bind(t).run(); n += (r.meta && r.meta.changes) || 0; } catch (e) {}
   }
   if (n) await uncache(env);
   return n;
 }
 export async function update(env, id, b, by) {
-  const d = await ldb(env), cur = await one(d, "SELECT * FROM li_businesses WHERE id=?1", String(id || "")); if (!cur) throw err("Lead not found.", 404); b = b || {};
+  const d = await ldb(env), cur = await bizOf(d, env, id); b = b || {};
   const f = {}; ["name", "industry", "sub_industry", "locality", "city", "state", "notes"].forEach((k) => { if (b[k] != null) f[k] = clip(b[k], k === "notes" ? 4000 : 160); });
   if (b.website != null) { f.website = /^https?:\/\//i.test(b.website) ? clip(b.website, 300) : ""; f.domain = siteDomain(f.website); }
   if (b.phone != null) { f.phone = clip(b.phone, 40); f.phone_key = phoneKey(f.phone); }
@@ -638,6 +658,7 @@ export async function bulk(env, b, by) {
   if (!ids.length) throw err("Select at least one lead.");
   let n = 0;
   for (const id of ids) {
+    if (!(await one(d, "SELECT id FROM li_businesses WHERE id=?1" + AND(acc(env)), id))) continue;   /* v56.7 only this person's own leads */
     if (b.action === "delete") { for (const t of ["li_contacts", "li_people", "li_audits", "li_opps", "li_scores", "li_outreach", "li_sources"]) await run(d, "DELETE FROM " + t + " WHERE business_id=?1", id); const r = await run(d, "DELETE FROM li_businesses WHERE id=?1", id); n += (r.meta && r.meta.changes) || 0; }
     else if (b.action === "archive" || b.action === "unarchive") { const r = await run(d, "UPDATE li_businesses SET archived=?2, updated_at=?3 WHERE id=?1", id, b.action === "archive" ? 1 : 0, nowIso()); n += (r.meta && r.meta.changes) || 0; }
     else if (b.action === "status") { await update(env, id, { status: b.status }, by); n++; }
@@ -650,7 +671,7 @@ export async function bulk(env, b, by) {
 export async function duplicates(env) {
   const d = await ldb(env), out = [];
   for (const [k, label] of [["domain", "website domain"], ["phone_key", "phone"], ["name_key", "name + city"]]) {
-    const g = await all(d, "SELECT " + k + " AS v, COUNT(*) AS n, group_concat(id) AS ids, group_concat(name, ' | ') AS names FROM li_businesses WHERE COALESCE(" + k + ",'')<>'' AND archived=0 GROUP BY " + k + " HAVING n>1 LIMIT 50");
+    const g = await all(d, "SELECT " + k + " AS v, COUNT(*) AS n, group_concat(id) AS ids, group_concat(name, ' | ') AS names FROM li_businesses WHERE COALESCE(" + k + ",'')<>'' AND archived=0" + AND(vw(env)) + " GROUP BY " + (vw(env) ? "" : "owner_email, ") + k + " HAVING n>1 LIMIT 50");   /* v56.7 duplicates only within one email's own leads */
     g.forEach((x) => out.push({ by: label, value: x.v, count: x.n, ids: String(x.ids).split(","), names: x.names }));
   }
   return { groups: out };
@@ -755,7 +776,7 @@ export async function checkReplies(env, by) {
   const GENERIC_D = /^(gmail|yahoo|ymail|hotmail|outlook|live|icloud|rediffmail|aol|proton|protonmail|zoho)\./i;
   let checked = 0, found = 0; const errors = [];
   for (const s of sent) {
-    const x = await one(d, "SELECT id, status, domain FROM li_businesses WHERE id=?1", s.client_id); if (!x || !s.email) continue;
+    const x = await one(d, "SELECT id, status, domain FROM li_businesses WHERE id=?1" + AND(acc(env)), s.client_id); if (!x || !s.email) continue;   /* v56.7 only this person's own leads */
     const dom = s.email.split("@")[1] || "", own = !!(x.domain && dom === x.domain && !GENERIC_D.test(dom));   // the business's own domain: a colleague's reply counts too
     const after = Math.floor(Date.parse(s.first_at) / 1000) - 60, q = "from:" + (own ? dom : s.email) + " after:" + after;
     let L; try { L = await gm.get("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=" + encodeURIComponent(q)); } catch (e) { errors.push(s.email + ": " + String(e.message || e).slice(0, 120)); if (errors.length > 3) break; continue; }
@@ -785,12 +806,12 @@ export async function sentList(env, q) {
     const fm = /\(\+([^()]+)\)\s*$/.exec(s.note || ""); r.sends.push({ channel: s.channel, at: s.at, note: s.note, by: s.by_email, files: fm ? fm[1].split(/,\s*/).filter(Boolean).slice(0, 5) : [] }); }
   for (const p of reps) { const r = by.get(p.business_id); if (r) r.replies.push(p); }
   const ids = [...by.keys()], biz = new Map();
-  for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90); (await all(d, "SELECT id, name, category, locality, city, status, email, score, priority FROM li_businesses WHERE id IN (" + part.map((_, k) => "?" + (k + 1)).join(",") + ")", ...part)).forEach((b) => biz.set(b.id, b)); }
+  for (let i = 0; i < ids.length; i += 90) { const part = ids.slice(i, i + 90); (await all(d, "SELECT id, name, category, locality, city, status, email, score, priority FROM li_businesses WHERE id IN (" + part.map((_, k) => "?" + (k + 1)).join(",") + ")" + AND(vw(env)), ...part)).forEach((b) => biz.set(b.id, b)); }
   let items = ids.filter((id) => biz.has(id)).map((id) => { const b = biz.get(id), r = by.get(id), last = r.sends[0], rep = r.replies[0] || null;
     return { id, name: b.name, category: b.category, place: [b.locality, b.city].filter(Boolean).join(", "), status: b.status, score: b.score, priority: b.priority,
       channels: [...new Set(r.sends.map((s) => s.channel))], sends: r.sends.slice(0, 10), sent_count: r.sends.length, last_sent: last.at, first_sent: r.sends[r.sends.length - 1].at,
       files: [...new Set([].concat(...r.sends.map((s) => s.files)))].slice(0, 6), replied: !!rep, reply: rep, reply_count: r.replies.length }; });
-  try { const S = await sentMap(d, ids.map((id) => (biz.get(id) || {}).email)); items.forEach((i) => { const m = S[String((biz.get(i.id) || {}).email || "").toLowerCase()]; if (m && m.seen_at) { i.seen_at = m.seen_at; i.seen_last = m.seen_last; i.opens = m.opens; } else if (m && m.seen_bot) i.seen_bot = true; }); } catch (e) {}   /* v55.35 */
+  try { const S = await sentMap(d, ids.map((id) => (biz.get(id) || {}).email), viewEmail(env)); items.forEach((i) => { const m = S[String((biz.get(i.id) || {}).email || "").toLowerCase()]; if (m && m.seen_at) { i.seen_at = m.seen_at; i.seen_last = m.seen_last; i.opens = m.opens; } else if (m && m.seen_bot) i.seen_bot = true; }); } catch (e) {}   /* v55.35 */
   const counts = { all: items.length, replied: items.filter((i) => i.replied).length, waiting: items.filter((i) => !i.replied).length, by_channel: {} };
   SENT_CH.forEach((c) => { counts.by_channel[c] = items.filter((i) => i.channels.indexOf(c) > -1).length; });
   if (q.view === "replied") items = items.filter((i) => i.replied); else if (q.view === "waiting") items = items.filter((i) => !i.replied);
@@ -1065,7 +1086,7 @@ export async function emailSend(env, id, b, by) {
   }
   const m = await emailRender(env, id, b, test ? "" : to), sid = "cm_" + randId(14), t = nowIso(), subject = (test ? "[TEST] " : "") + m.subject;
   const cm = await OR.cmDb(env);
-  await run(cm, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts,campaign_id) VALUES (?1,?2,?2,?3,?4,?5,'lead_intel',?6,'sending',?7,1,1,?8,?9,?10,'lead-intel')", sid, t, clip(by, 254), x.id, to, subject, test ? 1 : 0, m.html, m.text, JSON.stringify(m.atts || []));
+  await run(cm, "INSERT INTO cm_sends (id,at,last_at,admin,client_id,email,type,subject,status,test,marketing,attempts,html,text,atts,campaign_id,owner_email) VALUES (?1,?2,?2,?3,?4,?5,'lead_intel',?6,'sending',?7,1,1,?8,?9,?10,'lead-intel',?11)", sid, t, clip(by, 254), x.id, to, subject, test ? 1 : 0, m.html, m.text, JSON.stringify(m.atts || []), x.owner_email || ownerOf(env));
   const files = await OR.attData(env, m.atts || []);
   const r = await OR.deliver(env, { id: sid, to, subject, html: m.html, text: m.text, files, optOut: test ? "" : m.optOut }).catch((e) => ({ ok: false, error: String(e.message || e).slice(0, 200) }));
   await run(cm, "UPDATE cm_sends SET status=?2, provider_id=?3, error=?4, last_at=?5 WHERE id=?1", sid, r.ok ? "sent" : "failed", r.ok ? r.id : null, r.ok ? null : r.error, nowIso());
@@ -1077,7 +1098,7 @@ export async function emailSend(env, id, b, by) {
 export async function toPitch(env, b, by) {
   const d = await ldb(env), ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 500), lines = ["name,business,email,city"]; let skipped = 0;
   for (const id of ids) {
-    const x = await one(d, "SELECT * FROM li_businesses WHERE id=?1", clip(id, 20)); if (!x || !x.email || x.status === "dnc" || BAD_CHECK.indexOf(x.email_check) > -1) { skipped++; continue; }
+    const x = await one(d, "SELECT * FROM li_businesses WHERE id=?1" + AND(acc(env)), clip(id, 20)); if (!x || !x.email || x.status === "dnc" || BAD_CHECK.indexOf(x.email_check) > -1) { skipped++; continue; }
     const nm = x.owner_conf === "verified" || x.owner_conf === "partial" ? x.owner_name || "" : "";
     lines.push([nm, x.name, x.email, x.city || ""].map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(","));
   }
@@ -1106,35 +1127,36 @@ const nextRun = (s, from) => { const t = from || Date.now(); return s === "daily
 export async function saveJob(env, b, by) {
   const d = await ldb(env); b = b || {}; const f = cleanFilters(b.filters), sch = ["once", "daily", "weekly"].indexOf(b.schedule) > -1 ? b.schedule : "once";
   const id = b.id ? clip(b.id, 20) : "LJ-" + randId(6).toUpperCase(), name = clip(b.name, 100) || queryOf(f) + " · " + areaOf(f);
-  await run(d, "INSERT INTO li_jobs (id, name, filters, schedule, enabled, next_run, created_by, created_at) VALUES (?1,?2,?3,?4,1,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET name=?2, filters=?3, schedule=?4, enabled=1, next_run=?5",
-    id, name, JSON.stringify(f), sch, sch === "once" ? null : nextRun(sch), clip(by, 254), nowIso());
+  if (b.id && (await one(d, "SELECT id FROM li_jobs WHERE id=?1", id)) && !(await one(d, "SELECT id FROM li_jobs WHERE id=?1" + AND(acc(env)), id))) throw err("Saved search not found.", 404);   /* v56.7 */
+  await run(d, "INSERT INTO li_jobs (id, name, filters, schedule, enabled, next_run, created_by, created_at, owner_email) VALUES (?1,?2,?3,?4,1,?5,?6,?7,?8) ON CONFLICT(id) DO UPDATE SET name=?2, filters=?3, schedule=?4, enabled=1, next_run=?5",
+    id, name, JSON.stringify(f), sch, sch === "once" ? null : nextRun(sch), clip(by, 254), nowIso(), ownerOf(env));
   return { job: await one(d, "SELECT * FROM li_jobs WHERE id=?1", id) };
 }
 export async function runJob(env, id, by) {
-  const d = await ldb(env), j = await one(d, "SELECT * FROM li_jobs WHERE id=?1", clip(id, 20)); if (!j) throw err("Saved search not found.", 404);
+  const d = await ldb(env), j = await one(d, "SELECT * FROM li_jobs WHERE id=?1" + AND(acc(env)), clip(id, 20)); if (!j) throw err("Saved search not found.", 404);
   const r = await search(env, J(j.filters, {}), by || "scheduler", j.id);
   await run(d, "UPDATE li_jobs SET last_run=?2, next_run=?3 WHERE id=?1", j.id, nowIso(), j.schedule === "once" ? null : nextRun(j.schedule));
   return r;
 }
-export async function delJob(env, id) { const d = await ldb(env); await run(d, "DELETE FROM li_jobs WHERE id=?1", clip(id, 20)); return { ok: true }; }
+export async function delJob(env, id) { const d = await ldb(env); await run(d, "DELETE FROM li_jobs WHERE id=?1" + AND(acc(env)), clip(id, 20)); return { ok: true }; }
 /* called by the daily scheduler (/api/monitor/tick): runs at most `max` due searches */
 export async function runDue(env, max) {
-  const d = await ldb(env), due = await all(d, "SELECT id FROM li_jobs WHERE enabled=1 AND next_run IS NOT NULL AND next_run<=?1 ORDER BY next_run LIMIT ?2", nowIso(), max || 1), out = [];
-  for (const j of due) { try { const r = await runJob(env, j.id, "scheduler"); out.push({ id: j.id, added: r.added.length }); } catch (e) { await act(d, "error", null, "Scheduled search " + j.id + ": " + String(e.message || e), "scheduler"); out.push({ id: j.id, error: String(e.message || e) }); } }
+  const d = await ldb(env), due = await all(d, "SELECT id, owner_email FROM li_jobs WHERE enabled=1 AND next_run IS NOT NULL AND next_run<=?1 ORDER BY next_run LIMIT ?2", nowIso(), max || 1), out = [];
+  for (const j of due) { try { const o = j.owner_email || SUPER_OWNER, r = await runJob(withScope(env, { email: o, sup: false, view: o }), j.id, "scheduler");   /* v56.7 new leads belong to the search's owner */ out.push({ id: j.id, added: r.added.length }); } catch (e) { await act(d, "error", null, "Scheduled search " + j.id + ": " + String(e.message || e), "scheduler"); out.push({ id: j.id, error: String(e.message || e) }); } }
   return out;
 }
-export async function jobs(env) { const d = await ldb(env); return { jobs: await all(d, "SELECT * FROM li_jobs ORDER BY created_at DESC LIMIT 100"), runs: await all(d, "SELECT * FROM li_runs ORDER BY at DESC LIMIT 50") }; }
+export async function jobs(env) { const d = await ldb(env); return { jobs: await all(d, "SELECT * FROM li_jobs" + WHR(vw(env)) + " ORDER BY created_at DESC LIMIT 100"), runs: await all(d, "SELECT * FROM li_runs" + WHR(vw(env)) + " ORDER BY at DESC LIMIT 50") }; }
 
 /* ---------------- dashboard / analytics ---------------- */
 export async function stats(env, q) {
-  const d = await ldb(env); q = q || {}; const w = ["archived=0"], a = [];
+  const d = await ldb(env); q = q || {}; const w = ["archived=0"], a = []; if (vw(env)) w.push(vw(env));
   if (q.from) { a.push(clip(q.from, 10)); w.push("created_at>=?" + a.length); } if (q.to) { a.push(clip(q.to, 10) + "T99"); w.push("created_at<=?" + a.length); }
   const W = " WHERE " + w.join(" AND "), n = async (extra) => ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + W + (extra ? " AND " + extra : ""), ...a)) || {}).n || 0;
   const grp = (col) => all(d, "SELECT COALESCE(NULLIF(" + col + ",''),'Unknown') AS k, COUNT(*) AS n FROM li_businesses" + W + " GROUP BY k ORDER BY n DESC LIMIT 12", ...a);
   return cached(env, "stats:" + a.join("|"), 300, async () => ({
     totals: { discovered: await n(), researched: await n("researched_at IS NOT NULL"), qualified: await n("score>=60"), hot: await n("priority='hot'"), high: await n("priority='high'"),
       founders: await n("owner_conf IN ('verified','partial')"), founders_verified: await n("owner_conf='verified'"),
-      verified_contacts: ((await one(d, "SELECT COUNT(DISTINCT c.business_id) AS n FROM li_contacts c JOIN li_businesses b ON b.id=c.business_id" + W.replace(/created_at/g, "b.created_at").replace("archived", "b.archived") + " AND c.kind IN ('email','phone','whatsapp') AND c.status LIKE '%official website%'", ...a)) || {}).n || 0,
+      verified_contacts: ((await one(d, "SELECT COUNT(DISTINCT c.business_id) AS n FROM li_contacts c JOIN li_businesses b ON b.id=c.business_id" + W.replace(/created_at/g, "b.created_at").replace("archived", "b.archived").replace("owner_email", "b.owner_email") + " AND c.kind IN ('email','phone','whatsapp') AND c.status LIKE '%official website%'", ...a)) || {}).n || 0,
       meetings: await n("status='meeting'"), proposals: await n("status='proposal'"), converted: await n("status='converted'"), contacted: await n("status NOT IN ('new','not_contacted')") },
     by_industry: await grp("industry"), by_city: await grp("city"), by_source: await grp("source"), by_status: await grp("status"), by_priority: await grp("priority"),
     recent: await all(d, "SELECT id,name,city,score,priority,status,created_at FROM li_businesses" + W + " ORDER BY created_at DESC LIMIT 8", ...a),
@@ -1156,7 +1178,7 @@ export async function integrations(env) {
     { key: "dns_mx", name: "Email domain check (DNS MX)", configured: true, secret: "", role: "Checks that an email's domain accepts mail. Does not prove the mailbox exists.", cost: "No cost (Cloudflare DNS-over-HTTPS).", usage: u("dns_mx") },
     { key: "pagespeed", name: "Website performance (Google PageSpeed Insights)", configured: !!(env.PAGESPEED_API_KEY || env.LI_PAGESPEED === "1"), secret: "PAGESPEED_API_KEY (or LI_PAGESPEED=1 for the small keyless quota)", role: "Mobile performance score for each audited site.", cost: "No cost; free key raises the quota to 25,000 per day.", usage: u("pagespeed") },
     { key: "email_validation", name: "Mailbox validation service", configured: false, secret: "", role: "Not connected. Mailbox-level checks (ZeroBounce, NeverBounce, etc.) are paid; until one is added, emails are shown as 'found on website' plus the MX result, never as verified.", cost: "Typically US$7 to 10 per 1,000 checks.", usage: { calls: null } },
-  ], errors: await all(d, "SELECT detail, by_email, at FROM li_activity WHERE kind='error' ORDER BY id DESC LIMIT 30") };
+  ], errors: await all(d, "SELECT detail, by_email, at FROM li_activity WHERE kind='error'" + AND(vw(env)) + " ORDER BY id DESC LIMIT 30") };
 }
 export async function testIntegration(env, key) {
   const d = await ldb(env);
@@ -1169,7 +1191,7 @@ export async function testIntegration(env, key) {
   if (key === "database") return { ok: !!env.XRAY_DB, detail: env.XRAY_DB ? "connected" : "XRAY_DB not bound" };
   return { ok: false, reason: "This integration has no test." };
 }
-export async function activity(env) { const d = await ldb(env); return { items: await all(d, "SELECT kind, business_id, detail, by_email, at FROM li_activity ORDER BY id DESC LIMIT 100") }; }
+export async function activity(env) { const d = await ldb(env); return { items: await all(d, "SELECT kind, business_id, detail, by_email, at FROM li_activity" + WHR(vw(env)) + " ORDER BY id DESC LIMIT 100") }; }
 
 /* ---------------- v55.28 import your own client data (Excel / CSV / pasted) ----------------
    Rows become ordinary leads (source "import"), so everything on a lead works for them: WhatsApp / email drafts, email send,
@@ -1241,12 +1263,12 @@ export async function importRows(env, b, by) {
   const X = rows.map((raw) => { raw = raw || {}; const x = importRow(IMP_FIELDS.map((k) => raw[k]), M); x.k = { domain: siteDomain(x.website), phone_key: phoneKey(x.phone) || phoneKey(x.whatsapp), name_key: nameKey(x.name, x.city || x.locality) }; return x; });
   /* existing matches, four statements for the whole chunk */
   const uniq = (f) => [...new Set(X.map(f).filter(Boolean))];
-  const byEmail = {}, byDomain = {}, byPhone = {}, byName = {};
-  (await jq(d, "SELECT business_id, value FROM li_contacts WHERE kind='email' AND value IN (SELECT value FROM json_each(?1))", uniq((x) => x.email))).forEach((r) => { byEmail[r.value] = byEmail[r.value] || r.business_id; });
-  (await jq(d, "SELECT id, domain FROM li_businesses WHERE domain IN (SELECT value FROM json_each(?1))", uniq((x) => x.k.domain))).forEach((r) => { byDomain[r.domain] = byDomain[r.domain] || r.id; });
-  (await jq(d, "SELECT id, phone_key FROM li_businesses WHERE phone_key IN (SELECT value FROM json_each(?1))", uniq((x) => x.k.phone_key))).forEach((r) => { byPhone[r.phone_key] = byPhone[r.phone_key] || r.id; });
+  const byEmail = {}, byDomain = {}, byPhone = {}, byName = {}, own = ownIs("", ownerOf(env));   /* v56.7 duplicates only among this person's own leads */
+  (await jq(d, "SELECT c.business_id, c.value FROM li_contacts c JOIN li_businesses b ON b.id=c.business_id WHERE c.kind='email' AND " + ownIs("b", ownerOf(env)) + " AND c.value IN (SELECT value FROM json_each(?1))", uniq((x) => x.email))).forEach((r) => { byEmail[r.value] = byEmail[r.value] || r.business_id; });
+  (await jq(d, "SELECT id, domain FROM li_businesses WHERE " + own + " AND domain IN (SELECT value FROM json_each(?1))", uniq((x) => x.k.domain))).forEach((r) => { byDomain[r.domain] = byDomain[r.domain] || r.id; });
+  (await jq(d, "SELECT id, phone_key FROM li_businesses WHERE " + own + " AND phone_key IN (SELECT value FROM json_each(?1))", uniq((x) => x.k.phone_key))).forEach((r) => { byPhone[r.phone_key] = byPhone[r.phone_key] || r.id; });
   const nk = uniq((x) => (!x.email && !x.k.phone_key && !x.k.domain ? x.k.name_key : ""));
-  if (nk.length) (await jq(d, "SELECT id, name_key FROM li_businesses WHERE name_key IN (SELECT value FROM json_each(?1))", nk)).forEach((r) => { byName[r.name_key] = byName[r.name_key] || r.id; });
+  if (nk.length) (await jq(d, "SELECT id, name_key FROM li_businesses WHERE " + own + " AND name_key IN (SELECT value FROM json_each(?1))", nk)).forEach((r) => { byName[r.name_key] = byName[r.name_key] || r.id; });
   const ins = [], upd = [], contacts = [], people = [], seen = {};
   const mark = (x, id) => { if (x.email) byEmail[x.email] = id; if (x.k.domain) byDomain[x.k.domain] = id; if (x.k.phone_key) byPhone[x.k.phone_key] = id; };
   X.forEach((x, i) => {
@@ -1271,8 +1293,8 @@ export async function importRows(env, b, by) {
   });
   const J = (o, k) => "json_extract(value,'$." + k + "')";
   const st = [];
-  if (ins.length) st.push(d.prepare("INSERT INTO li_businesses (id,name,industry,category,address,locality,city,state,country,website,domain,phone,phone_key,name_key,email,whatsapp,owner_name,owner_role,owner_conf,notes,source,source_ref,status,created_at,updated_at) SELECT " +
-    ["id", "name", "industry", "industry", "address", "locality", "city", "state"].map((k) => J(0, k)).join(",") + ",'India'," + ["website", "domain", "phone", "phone_key", "name_key", "email", "whatsapp", "owner_name", "owner_role", "owner_conf", "notes"].map((k) => J(0, k)).join(",") + ",'import',?2,?3,?4,?4 FROM json_each(?1)").bind(JSON.stringify(ins), tag, status, t));
+  if (ins.length) st.push(d.prepare("INSERT INTO li_businesses (id,name,industry,category,address,locality,city,state,country,website,domain,phone,phone_key,name_key,email,whatsapp,owner_name,owner_role,owner_conf,notes,source,source_ref,status,created_at,updated_at,owner_email) SELECT " +
+    ["id", "name", "industry", "industry", "address", "locality", "city", "state"].map((k) => J(0, k)).join(",") + ",'India'," + ["website", "domain", "phone", "phone_key", "name_key", "email", "whatsapp", "owner_name", "owner_role", "owner_conf", "notes"].map((k) => J(0, k)).join(",") + ",'import',?2,?3,?4,?4,?5 FROM json_each(?1)").bind(JSON.stringify(ins), tag, status, t, ownerOf(env)));
   if (upd.length) st.push(d.prepare("UPDATE li_businesses SET website=COALESCE(NULLIF(li_businesses.website,''),NULLIF(j.website,'')), domain=COALESCE(NULLIF(li_businesses.domain,''),NULLIF(j.domain,'')), phone=COALESCE(NULLIF(li_businesses.phone,''),NULLIF(j.phone,'')), phone_key=COALESCE(NULLIF(li_businesses.phone_key,''),NULLIF(j.phone_key,'')), city=COALESCE(NULLIF(li_businesses.city,''),NULLIF(j.city,'')), locality=COALESCE(NULLIF(li_businesses.locality,''),NULLIF(j.locality,'')), industry=COALESCE(NULLIF(li_businesses.industry,''),NULLIF(j.industry,'')), email=COALESCE(NULLIF(li_businesses.email,''),NULLIF(j.email,'')), whatsapp=COALESCE(NULLIF(li_businesses.whatsapp,''),NULLIF(j.whatsapp,'')), " +
     "owner_role=CASE WHEN COALESCE(li_businesses.owner_name,'')='' THEN NULLIF(j.role,'') ELSE li_businesses.owner_role END, owner_conf=CASE WHEN COALESCE(li_businesses.owner_name,'')='' AND COALESCE(j.person,'')<>'' THEN 'provided' ELSE li_businesses.owner_conf END, owner_name=COALESCE(NULLIF(li_businesses.owner_name,''),NULLIF(j.person,'')), " +
     "notes=CASE WHEN COALESCE(j.notes,'')='' THEN li_businesses.notes WHEN COALESCE(li_businesses.notes,'')='' THEN j.notes ELSE li_businesses.notes || char(10) || j.notes END, updated_at=?2 FROM (SELECT " +
@@ -1287,7 +1309,7 @@ export async function importRows(env, b, by) {
 /* the imported client databases, one card each */
 export async function imports(env) {
   const d = await ldb(env);
-  const r = await cached(env, "imports", 300, async () => (await d.prepare("SELECT source_ref AS list, COUNT(*) AS total, SUM(CASE WHEN COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS emails, SUM(CASE WHEN COALESCE(phone_key,'')<>'' OR COALESCE(whatsapp,'')<>'' THEN 1 ELSE 0 END) AS phones, SUM(CASE WHEN status NOT IN ('new','not_contacted') THEN 1 ELSE 0 END) AS contacted, SUM(CASE WHEN email_check='ok' THEN 1 ELSE 0 END) AS valid, SUM(CASE WHEN email_check='risky' THEN 1 ELSE 0 END) AS risky, SUM(CASE WHEN email_check IN ('invalid','test','blocked') THEN 1 ELSE 0 END) AS bad, SUM(CASE WHEN email_check IS NULL AND COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS unchecked, MIN(created_at) AS first, MAX(updated_at) AS last FROM li_businesses WHERE source='import' AND archived=0 GROUP BY source_ref ORDER BY MAX(created_at) DESC LIMIT 200").all()).results || []);
+  const r = await cached(env, "imports", 300, async () => (await d.prepare("SELECT source_ref AS list, COUNT(*) AS total, SUM(CASE WHEN COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS emails, SUM(CASE WHEN COALESCE(phone_key,'')<>'' OR COALESCE(whatsapp,'')<>'' THEN 1 ELSE 0 END) AS phones, SUM(CASE WHEN status NOT IN ('new','not_contacted') THEN 1 ELSE 0 END) AS contacted, SUM(CASE WHEN email_check='ok' THEN 1 ELSE 0 END) AS valid, SUM(CASE WHEN email_check='risky' THEN 1 ELSE 0 END) AS risky, SUM(CASE WHEN email_check IN ('invalid','test','blocked') THEN 1 ELSE 0 END) AS bad, SUM(CASE WHEN email_check IS NULL AND COALESCE(email,'')<>'' THEN 1 ELSE 0 END) AS unchecked, MIN(created_at) AS first, MAX(updated_at) AS last FROM li_businesses WHERE source='import' AND archived=0" + AND(vw(env)) + " GROUP BY source_ref ORDER BY MAX(created_at) DESC LIMIT 200").all()).results || []);
   return { lists: r, writes: { used: await writesToday(env), cap: writeCap(env) } };
 }
 
@@ -1339,7 +1361,7 @@ async function mxOk(env, d, dom) {
 /* one step: up to 500 rows of one database (or all imports), at most 40 new domains looked up; the browser calls until done */
 export async function emailCheck(env, b, by) {
   const d = await ldb(env); b = b || {}; const words = (await blockList(env)).words;
-  const where = ["COALESCE(email,'')<>''", "email_check IS NULL"], a = []; if (b.list) { a.push(clip(b.list, 80)); where.push("source_ref=?" + a.length); } else if (b.source) { a.push(clip(b.source, 30)); where.push("source=?" + a.length); }
+  const where = ["COALESCE(email,'')<>''", "email_check IS NULL"], a = []; if (vw(env)) where.unshift(vw(env)); if (b.list) { a.push(clip(b.list, 80)); where.push("source_ref=?" + a.length); } else if (b.source) { a.push(clip(b.source, 30)); where.push("source=?" + a.length); }
   if (b.recheck) await d.prepare("UPDATE li_businesses SET email_check=NULL, email_reason=NULL WHERE " + where.filter((w) => w !== "email_check IS NULL").join(" AND ")).bind(...a).run();   /* start over (e.g. after editing the Never-email list) */
   const rows = await all(d, "SELECT id, name, email FROM li_businesses WHERE " + where.join(" AND ") + " ORDER BY id LIMIT 500", ...a);
   const out = [], cnt = { ok: 0, risky: 0, invalid: 0, test: 0, blocked: 0, waiting: 0 }, mx = {}, V = rows.map((r) => emailVerdict(r.email, r.name, words));
@@ -1363,25 +1385,27 @@ export async function emailCheck(env, b, by) {
 /* ---------------- v55.36 auto email: the FODO services email to every lead still to contact, one by one ----------------
    Runs from the hourly background job (and "Send next batch now"). Only leads with a checked, valid email that were never emailed.
    Speed is capped by the hourly client-mail limit (CLIENT_MAIL_HOURLY, default 20) and the daily limit chosen when starting. */
-const AUTO = "li:auto";
+const AUTO_BASE = "li:auto", AUTO_WHO = "li:auto:who";
+const AUTO = (env) => { const o = ownerOf(env); return o === SUPER_OWNER ? AUTO_BASE : AUTO_BASE + ":" + o; };   /* v56.7 one auto email per admin email, over that email's own leads */
 export const AUTO_GAPS = [1, 5, 60, 300, 900, 1800, 3600];   /* v55.37 seconds between two emails */
-async function autoState(env) { const st = Object.assign({ on: false, list: "", per_day: 150, interval: 300, sent_today: 0, day: "", total: 0, skip: [] }, J(await kget(env, AUTO), {}) || {}); Object.defineProperty(st, "_was", { value: JSON.stringify(st), enumerable: false }); return st; }
-async function autoSave(env, st) { st.skip = (st.skip || []).slice(-3000); const v = JSON.stringify(st); if (st._was === v) return; await kput(env, AUTO, v); }   /* v55.41 in D1, and only when something changed */
-function autoWhere(st) {
+async function autoState(env) { const st = Object.assign({ on: false, list: "", per_day: 150, interval: 300, sent_today: 0, day: "", total: 0, skip: [] }, J(await kget(env, AUTO(env)), {}) || {}); Object.defineProperty(st, "_was", { value: JSON.stringify(st), enumerable: false }); return st; }
+async function autoSave(env, st) { st.skip = (st.skip || []).slice(-3000); const v = JSON.stringify(st); if (st._was === v) return; await kput(env, AUTO(env), v);
+  if (st.on) { const o = ownerOf(env), who = J(await kget(env, AUTO_WHO), []) || []; if (who.indexOf(o) < 0) await kput(env, AUTO_WHO, JSON.stringify(who.concat(o).slice(-50))); } }   /* v55.41 in D1, and only when something changed */
+function autoWhere(st, env) {
   /* v55.38 no per-row look into cm_sends here (that read millions of rows a day); leads already emailed elsewhere are moved to "Email sent" by syncSent, and autoTick re-checks each one before sending */
   const w = ["archived=0", "status IN ('new','not_contacted')", "COALESCE(email,'')<>''", "email_check='ok'",
-    "id NOT IN (SELECT value FROM json_each(?1))"], a = [JSON.stringify(st.skip || [])];
+    "id NOT IN (SELECT value FROM json_each(?1))", ownIs("", ownerOf(env))], a = [JSON.stringify(st.skip || [])];
   if (st.list) { a.push(st.list); w.push("source_ref=?2"); }
   return { sql: " WHERE " + w.join(" AND "), a };
 }
-async function autoNext(env, d, st, n) { const W = autoWhere(st); return all(d, "SELECT * FROM li_businesses" + W.sql + " ORDER BY created_at, id LIMIT " + Math.max(1, Math.min(50, n)), ...W.a); }
+async function autoNext(env, d, st, n) { const W = autoWhere(st, env); return all(d, "SELECT * FROM li_businesses" + W.sql + " ORDER BY created_at, id LIMIT " + Math.max(1, Math.min(50, n)), ...W.a); }
 export async function autoStatus(env, q) {
   if (!env.CHAT_KV) throw err("Auto email needs CHAT_KV storage.", 503);
   if (q && q.lite) { const st = await autoState(env); return { auto: Object.assign({}, st, { skip: undefined, skipped: (st.skip || []).length }) }; }   /* v55.38 banner: storage only, no database */
   const d = await ldb(env), OR = await import("./outreach.js"); await OR.cmDb(env); q = q || {};
-  const st = await autoState(env), probe = Object.assign({}, st, { list: q.list != null && !st.on ? clip(q.list, 80) : st.list }), W = autoWhere(probe);
+  const st = await autoState(env), probe = Object.assign({}, st, { list: q.list != null && !st.on ? clip(q.list, 80) : st.list }), W = autoWhere(probe, env);
   const left = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + W.sql, ...W.a)) || {}).n || 0;
-  const unchecked = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0 AND status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND email_check IS NULL" + (probe.list ? " AND source_ref=?1" : ""), ...(probe.list ? [probe.list] : []))) || {}).n || 0;
+  const unchecked = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0 AND " + ownIs("", ownerOf(env)) + " AND status IN ('new','not_contacted') AND COALESCE(email,'')<>'' AND email_check IS NULL" + (probe.list ? " AND source_ref=?1" : ""), ...(probe.list ? [probe.list] : []))) || {}).n || 0;
   const files = (await alwaysFiles(env)).files, first = (await autoNext(env, d, probe, 1))[0];
   let preview = null; if (first) { const m = servicesEmail(first); preview = { lead: first.name, to: first.email, subject: m.subject, html: (await emailRender(env, first.id, { subject: m.subject, blocks: m.blocks, attachments: files.map((f) => f.id) }, first.email)).html }; }
   return { auto: Object.assign({}, st, { skip: undefined, skipped: (st.skip || []).length }), left, unchecked, list: probe.list, files, hourly: OR.hourly(env), preview };
@@ -1410,6 +1434,11 @@ export async function autoSet(env, b, by) {
 }
 export async function autoTick(env, budgetMs, manual) {
   if (!env.CHAT_KV) return { skipped: "no KV" };
+  if (!scopeOf(env)) {   /* v56.7 the background job runs every admin email's own auto email, one after another */
+    const who = [SUPER_OWNER].concat((J(await kget(env, AUTO_WHO), []) || []).filter((e) => okEmail(e) && e !== SUPER_OWNER)), out = {}, t0 = Date.now(), B = budgetMs || 35000;
+    for (const o of who) { const left = B - (Date.now() - t0); if (left < 3000) break; try { out[o] = await autoTick(withScope(env, { email: o, sup: false, view: o }), left, manual); } catch (e) { out[o] = { error: String(e.message || e).slice(0, 120) }; } }
+    const main = out[SUPER_OWNER] || {}; return Object.assign({}, main, { by_email: out });
+  }
   const st = await autoState(env); if (!st.on) return { off: true };
   const t0 = Date.now(), day = nowIso().slice(0, 10), OR = await import("./outreach.js"), d = await ldb(env); await OR.cmDb(env);
   if (st.day !== day) { st.day = day; st.sent_today = 0; }
@@ -1426,7 +1455,7 @@ export async function autoTick(env, budgetMs, manual) {
     if (k > 0) { if (Date.now() - t0 + iv > (budgetMs || 35000)) break; await new Promise((ok) => setTimeout(ok, iv)); }   /* keep the chosen gap between emails */
     if (Date.now() - t0 > (budgetMs || 35000)) break;
     const m = servicesEmail(x);
-    try { const was = await d.prepare("SELECT 1 AS y FROM cm_sends WHERE lower(email)=?1 AND status='sent' AND COALESCE(test,0)=0 LIMIT 1").bind(String(x.email).toLowerCase()).first();   /* already emailed from another FODO tool */
+    try { const was = await d.prepare("SELECT 1 AS y FROM cm_sends WHERE lower(email)=?1 AND status='sent' AND COALESCE(test,0)=0 AND COALESCE(owner_email,?3)=COALESCE(?2,?3) LIMIT 1").bind(String(x.email).toLowerCase(), x.owner_email || null, SUPER_OWNER).first();   /* already emailed from another FODO tool */
       if (was) { await d.prepare("UPDATE li_businesses SET status='email_sent', updated_at=?2 WHERE id=?1").bind(x.id, nowIso()).run(); continue; } } catch (e) {}
     try { await emailSend(env, x.id, { to: x.email, subject: m.subject, blocks: m.blocks, attachments: files, confirm: true }, st.by || "auto@fodo.co.in"); sent++; st.sent_today++; st.total = (st.total || 0) + 1; st.last_at = nowIso(); st.last_to = x.email; errs = 0; }
     catch (e) {
@@ -1451,7 +1480,7 @@ const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) && !isNaN(Date.
 export const dialNumber = (p) => { const raw = String(p || "").trim(), g = raw.replace(/\D/g, ""); if (g.length < 8 || g.length > 15) return ""; if (raw.charAt(0) === "+") return "+" + g; if (g.length === 10 && /^[6-9]/.test(g)) return "+91" + g; if (g.length === 12 && g.indexOf("91") === 0) return "+" + g; if (g.length === 11 && g.charAt(0) === "0") return "+91" + g.slice(1); return g; };
 const CALL_COLS = "id,name,owner_name,owner_role,city,locality,industry,category,phone,whatsapp,email,status,source,source_ref,notes,call_status,call_follow,call_last,COALESCE(calls,0) AS calls";
 export async function callList(env, q) {
-  const d = await ldb(env); q = q || {}; const w = ["archived=0"], a = [], today = istToday();
+  const d = await ldb(env); q = q || {}; const w = ["archived=0"], a = [], today = istToday(), V = vw(env), VB = vw(env, "b"); if (V) w.unshift(V);
   const add = (sql, v) => { a.push(v); w.push(sql.replace(/\?/g, "?" + a.length)); };
   if (q.q) { const s = "%" + clip(q.q, 80).toLowerCase() + "%"; a.push(s); const n = a.length; const g = String(q.q).replace(/\D/g, ""); let ph = ""; if (g.length >= 4) { a.push("%" + g.slice(-10) + "%"); ph = " OR COALESCE(phone_key,'') LIKE ?" + a.length; }
     w.push("(lower(name) LIKE ?" + n + " OR lower(COALESCE(owner_name,'')) LIKE ?" + n + " OR lower(COALESCE(city,'')) LIKE ?" + n + " OR lower(COALESCE(email,'')) LIKE ?" + n + " OR lower(id) LIKE ?" + n + ph + ")"); }
@@ -1462,22 +1491,22 @@ export async function callList(env, q) {
   const where = " WHERE " + w.join(" AND "), per = 50, page = Math.max(1, Math.min(100000, parseInt(q.page, 10) || 1));
   const rows = await all(d, "SELECT " + CALL_COLS + " FROM li_businesses" + where + " ORDER BY " + (due ? "call_follow, id" : "created_at DESC, id") + " LIMIT " + per + " OFFSET " + (page - 1) * per, ...a);
   /* counting every lead on each click is what used up the daily D1 read allowance before, so an unsearched count is kept for 2 minutes */
-  const ck = "li:calln:" + [q.outcome || "", q.phone || "", q.list || ""].join("|"); let total = null;
+  const ck = "li:calln:" + [q.outcome || "", q.phone || "", q.list || "", V].join("|"); let total = null;
   if (!q.q && !due) { const c = await kget(env, ck); if (c != null && c !== "") total = +c; }
   if (total == null) { total = ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses" + where, ...a)) || {}).n || 0; if (!q.q && !due) await kput(env, ck, String(total), 120); }
-  let leads = null; const lk = await kget(env, "li:calln:||"); if (lk != null && lk !== "") leads = +lk;
-  if (leads == null) { leads = (!q.q && !due && !q.outcome && !q.phone && !q.list) ? total : ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0")) || {}).n || 0; await kput(env, "li:calln:||", String(leads), 120); }
+  let leads = null; const lkk = "li:calln:|||" + V, lk = await kget(env, lkk); if (lk != null && lk !== "") leads = +lk;
+  if (leads == null) { leads = (!q.q && !due && !q.outcome && !q.phone && !q.list) ? total : ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0" + AND(V))) || {}).n || 0; await kput(env, lkk, String(leads), 120); }
   const dayStart = new Date(Date.parse(today + "T00:00:00Z") - 19800000).toISOString();
   const stats = { leads,
-    today: ((await one(d, "SELECT COUNT(*) AS n FROM li_calls WHERE at>=?1", dayStart)) || {}).n || 0,
-    due: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE call_follow IS NOT NULL AND call_follow<=?1 AND archived=0", today)) || {}).n || 0,
-    won: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0 AND call_status='Won'")) || {}).n || 0 };
+    today: ((await one(d, VB ? "SELECT COUNT(*) AS n FROM li_calls c JOIN li_businesses b ON b.id=c.business_id WHERE c.at>=?1 AND " + VB : "SELECT COUNT(*) AS n FROM li_calls WHERE at>=?1", dayStart)) || {}).n || 0,
+    due: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE call_follow IS NOT NULL AND call_follow<=?1 AND archived=0" + AND(V), today)) || {}).n || 0,
+    won: ((await one(d, "SELECT COUNT(*) AS n FROM li_businesses WHERE archived=0 AND call_status='Won'" + AND(V))) || {}).n || 0 };
   rows.forEach((r) => { r.dial = dialNumber(r.phone || r.whatsapp); r.wa = waNumber(r.whatsapp || r.phone); r.due = !!(r.call_follow && r.call_follow <= today); });
   return { leads: rows, total, page, pages: Math.max(1, Math.ceil(total / per)), per, stats, outcomes: CALL_OUTCOMES, today };
 }
 const CALL_ROW = "id, at, outcome, note, follow_up, by_email, COALESCE(duration,0) AS duration, started_at, dialed, rec_file, COALESCE(rec_bytes,0) AS rec_bytes, rec_mime, COALESCE(rec_secs,0) AS rec_secs";
 export async function callHistory(env, id) {
-  const d = await ldb(env), b = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE id=?1", String(id || "")); if (!b) throw err("Lead not found.", 404);
+  const d = await ldb(env), b = await bizOf(d, env, id, CALL_COLS);
   b.dial = dialNumber(b.phone || b.whatsapp); b.wa = waNumber(b.whatsapp || b.phone);
   return { lead: b, calls: await all(d, "SELECT " + CALL_ROW + " FROM li_calls WHERE business_id=?1 ORDER BY at DESC, id DESC LIMIT 200", b.id), outcomes: CALL_OUTCOMES, talk: ((await one(d, "SELECT COALESCE(SUM(duration),0) AS s FROM li_calls WHERE business_id=?1", b.id)) || {}).s || 0 };
 }
@@ -1486,7 +1515,7 @@ async function callSync(d, id) {   /* the lead row mirrors its newest call */
   await run(d, "UPDATE li_businesses SET call_status=?2, call_follow=?3, call_last=?4, calls=?5, updated_at=?6 WHERE id=?1", id, last ? last.outcome : null, last && last.follow_up ? last.follow_up : null, last ? last.at : null, n, nowIso());
 }
 export async function callLog(env, id, b, by) {
-  const d = await ldb(env), cur = await one(d, "SELECT id, status FROM li_businesses WHERE id=?1", String(id || "")); if (!cur) throw err("Lead not found.", 404); b = b || {};
+  const d = await ldb(env), cur = await bizOf(d, env, id, "id, status"); b = b || {};
   if (CALL_OUTCOMES.indexOf(b.outcome) < 0) throw err("Choose the call outcome.");
   let at = nowIso(); if (b.at) { const t = Date.parse(b.at); if (isNaN(t)) throw err("That date and time is not valid."); if (t > Date.now() + 3600000) throw err("A call cannot be logged in the future."); at = new Date(t).toISOString(); }
   const fu = b.follow_up ? String(b.follow_up) : ""; if (fu && !isDay(fu)) throw err("The follow-up date is not valid.");
@@ -1505,13 +1534,13 @@ export async function callLog(env, id, b, by) {
 }
 /* close or move the pending follow-up without logging a call */
 export async function callFollow(env, id, b) {
-  const d = await ldb(env), cur = await one(d, "SELECT id FROM li_businesses WHERE id=?1", String(id || "")); if (!cur) throw err("Lead not found.", 404);
+  const d = await ldb(env), cur = await bizOf(d, env, id, "id");
   const fu = b && b.follow_up ? String(b.follow_up) : ""; if (fu && !isDay(fu)) throw err("The follow-up date is not valid.");
   await run(d, "UPDATE li_businesses SET call_follow=?2, updated_at=?3 WHERE id=?1", cur.id, fu || null, nowIso());
   return callHistory(env, cur.id);
 }
 export async function callDelete(env, callId) {
-  const d = await ldb(env), c = await one(d, "SELECT id, business_id FROM li_calls WHERE id=?1", parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
+  const d = await ldb(env), c = await one(d, "SELECT c.id, c.business_id FROM li_calls c JOIN li_businesses b ON b.id=c.business_id WHERE c.id=?1" + AND(acc(env, "b")), parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
   await run(d, "DELETE FROM li_calls WHERE id=?1", c.id); await callSync(d, c.business_id);
   return callHistory(env, c.business_id);
 }
@@ -1527,7 +1556,7 @@ export async function callAdd(env, b, by) {
 }
 export async function callExport(env) {
   const d = await ldb(env);
-  const rows = await all(d, "SELECT c.at, c.outcome, c.note, c.follow_up, c.by_email, COALESCE(c.duration,0) AS duration, c.rec_file, b.id, b.name, b.owner_name, b.phone, b.city FROM li_calls c JOIN li_businesses b ON b.id=c.business_id ORDER BY c.at DESC LIMIT 5000");
+  const rows = await all(d, "SELECT c.at, c.outcome, c.note, c.follow_up, c.by_email, COALESCE(c.duration,0) AS duration, c.rec_file, b.id, b.name, b.owner_name, b.phone, b.city FROM li_calls c JOIN li_businesses b ON b.id=c.business_id" + WHR(vw(env, "b")) + " ORDER BY c.at DESC LIMIT 5000");
   return { rows };
 }
 
@@ -1538,7 +1567,7 @@ export async function callExport(env) {
    and length with the call, so the Call log can find and play it on that computer. No audio is uploaded. */
 const REC_MIMES = /^audio\/(webm|ogg|mp4)$/i;
 export async function callRecPut(env, callId, b) {
-  b = b || {}; const d = await ldb(env), c = await one(d, "SELECT id FROM li_calls WHERE id=?1", parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
+  b = b || {}; const d = await ldb(env), c = await one(d, "SELECT c.id FROM li_calls c JOIN li_businesses b ON b.id=c.business_id WHERE c.id=?1" + AND(acc(env, "b")), parseInt(callId, 10) || 0); if (!c) throw err("Call not found.", 404);
   const file = String(b.file || "").trim(); if (!file || file.length > 180 || /[\\/:*?"<>|\u0000-\u001f]/.test(file) || !/\.(webm|ogg|m4a|mp4)$/i.test(file)) throw err("The recording file name is not valid.");
   const mime = String(b.mime || "").split(";")[0].toLowerCase(); if (!REC_MIMES.test(mime)) throw err("Only audio recordings can be linked.");
   const bytes = Math.round(+b.bytes || 0), secs = Math.round(+b.secs || 0); if (!(bytes > 0 && bytes < 2e9)) throw err("The recording size is not valid."); if (!(secs >= 0 && secs <= 4 * 3600)) throw err("The recording length is not valid.");
@@ -1549,6 +1578,7 @@ export async function callRecPut(env, callId, b) {
 export async function callLogList(env, q) {
   const d = await ldb(env); q = q || {}; const w = [], a = [], today = istToday();
   const add = (sql, v) => { a.push(v); w.push(sql.replace(/\?/g, "?" + a.length)); };
+  if (vw(env, "b")) w.push(vw(env, "b"));   /* v56.7 only this person's own calls */
   const days = { today: 0, "7d": 6, "30d": 29 }[q.range || "7d"];
   if (days != null) add("c.at>=?", new Date(Date.parse(today + "T00:00:00Z") - 19800000 - days * 864e5).toISOString());
   if (q.outcome) { if (CALL_OUTCOMES.indexOf(q.outcome) < 0) throw err("Unknown outcome."); add("c.outcome=?", q.outcome); }
@@ -1559,14 +1589,14 @@ export async function callLogList(env, q) {
   const rows = await all(d, "SELECT c.id, c.business_id, c.at, c.outcome, c.note, c.follow_up, c.by_email, COALESCE(c.duration,0) AS duration, c.dialed, c.rec_file, COALESCE(c.rec_secs,0) AS rec_secs, COALESCE(c.rec_bytes,0) AS rec_bytes, b.name, b.owner_name, b.phone, b.city, COALESCE(b.calls,0) AS lead_calls FROM li_calls c LEFT JOIN li_businesses b ON b.id=c.business_id" + where + " ORDER BY c.at DESC, c.id DESC LIMIT " + per + " OFFSET " + (page - 1) * per, ...a);
   const S = (await one(d, "SELECT COUNT(*) AS n, SUM(CASE WHEN c.outcome IN ('Connected','Callback requested','Interested','Proposal sent','Won','Not interested') THEN 1 ELSE 0 END) AS reached, COALESCE(SUM(c.duration),0) AS talk, SUM(CASE WHEN COALESCE(c.duration,0)>0 THEN 1 ELSE 0 END) AS timed, SUM(CASE WHEN c.rec_file IS NOT NULL THEN 1 ELSE 0 END) AS recs, COUNT(DISTINCT c.business_id) AS leads FROM li_calls c LEFT JOIN li_businesses b ON b.id=c.business_id" + where, ...a)) || {};
   const stats = { calls: S.n || 0, reached: S.reached || 0, talk: S.talk || 0, avg: S.timed ? Math.round(S.talk / S.timed) : 0, recs: S.recs || 0, leads: S.leads || 0, rate: S.n ? Math.round((S.reached || 0) / S.n * 100) : 0 };
-  const by = (await all(d, "SELECT by_email, COUNT(*) AS n FROM li_calls WHERE by_email IS NOT NULL AND by_email<>'' GROUP BY by_email ORDER BY n DESC LIMIT 20")).map((r) => r.by_email);
+  const by = (await all(d, "SELECT c.by_email, COUNT(*) AS n FROM li_calls c JOIN li_businesses b ON b.id=c.business_id WHERE c.by_email IS NOT NULL AND c.by_email<>''" + AND(vw(env, "b")) + " GROUP BY c.by_email ORDER BY n DESC LIMIT 20")).map((r) => r.by_email);
   rows.forEach((r) => { r.dial = dialNumber(r.dialed || r.phone); });
   return { calls: rows, total: stats.calls, page, pages: Math.max(1, Math.ceil(stats.calls / per)), stats, by, outcomes: CALL_OUTCOMES };
 }
 /* the next lead to call: overdue / due follow-ups first (oldest first), then leads with a phone that were never called (newest first) */
 export async function callNext(env, q) {
   const d = await ldb(env); q = q || {}; const skip = String(q.skip || "").split(",").map((x) => clip(x, 80)).filter(Boolean).slice(0, 50), today = istToday();
-  const nin = skip.length ? " AND id NOT IN (" + skip.map((_, i) => "?" + (i + 2)).join(",") + ")" : "";
+  const nin = (skip.length ? " AND id NOT IN (" + skip.map((_, i) => "?" + (i + 2)).join(",") + ")" : "") + " AND " + ownIs("", viewEmail(env) || ownerOf(env));   /* v56.7 the next lead from this person's own list */
   let r = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE archived=0 AND call_follow IS NOT NULL AND call_follow<=?1 AND COALESCE(phone_key,'')<>''" + nin + " ORDER BY call_follow, id LIMIT 1", today, ...skip), why = "Follow-up due";
   if (!r) { r = await one(d, "SELECT " + CALL_COLS + " FROM li_businesses WHERE archived=0 AND call_status IS NULL AND COALESCE(phone_key,'')<>'' AND status NOT IN ('dnc','converted','not_interested')" + nin.replace(/\?(\d+)/g, (m, n) => "?" + (n - 1)) + " ORDER BY created_at DESC, id LIMIT 1", ...skip); why = "Not called yet"; }
   if (!r) return { lead: null };

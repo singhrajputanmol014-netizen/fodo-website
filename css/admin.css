@@ -321,3 +321,5 @@ tr[data-li]{cursor:pointer}tr[data-li]:hover td{background:color-mix(in srgb,var
 .ad-cc-prev .ad-ct-hist li{padding:8px 10px}.ad-ct-audio{width:min(320px,100%);height:36px;vertical-align:middle}.ad-ct-rec{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ad-cl-note{max-width:280px;overflow-wrap:anywhere;font-size:13.5px}
 @media (max-width:900px){.ad-cl-kpis{grid-template-columns:1fr 1fr}.ad-cc-timer{text-align:left}}
+/* v56.7 whose data the Lead Intelligence pages show */
+.ad-li-own{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 2px;font-size:13px}.ad-li-view .ad-in{width:auto;min-width:220px;margin:0}

@@ -11,6 +11,7 @@ import { db as adb, cleanEmail, nowIso, randId, sendMail } from "./accounts.js";
 import { campaignMail } from "./campmail.js";
 import { parseCsv } from "./crm.js";
 import * as SCH from "./schema.js";
+import { ownerOf, vw, acc, AND, WHR } from "./ownscope.js";
 
 const err = (m, s) => Object.assign(new Error(m), { status: s || 400 });
 const clip = (s, n) => String(s == null ? "" : s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ").slice(0, n);
@@ -32,7 +33,9 @@ const DDL = [
    a tick decides who is sent to (sel), and the campaign keeps its brief (what the emails are about) and the sheet's column names */
 const MIG = ["ALTER TABLE camp_recips ADD COLUMN fields TEXT", "ALTER TABLE camp_recips ADD COLUMN subject TEXT", "ALTER TABLE camp_recips ADD COLUMN body TEXT",
   "ALTER TABLE camp_recips ADD COLUMN ai TEXT", "ALTER TABLE camp_recips ADD COLUMN sel INTEGER DEFAULT 1", "ALTER TABLE camp_recips ADD COLUMN work TEXT",
-  "ALTER TABLE camp_campaigns ADD COLUMN brief TEXT", "ALTER TABLE camp_campaigns ADD COLUMN cols TEXT", "ALTER TABLE camp_campaigns ADD COLUMN eyebrow TEXT"];
+  "ALTER TABLE camp_campaigns ADD COLUMN brief TEXT", "ALTER TABLE camp_campaigns ADD COLUMN cols TEXT", "ALTER TABLE camp_campaigns ADD COLUMN eyebrow TEXT",
+  /* v56.7 every owner email has its own campaigns; campaigns from before v56.7 belong to the main owner */
+  "ALTER TABLE camp_campaigns ADD COLUMN owner_email TEXT", "UPDATE camp_campaigns SET owner_email='anmol@fodo.co.in' WHERE owner_email IS NULL", "CREATE INDEX IF NOT EXISTS camp_campaigns_own ON camp_campaigns(owner_email, created_at)"];
 export async function campDb(env) { const d = await adb(env); await SCH.setup(d, "campaigns", async () => { await SCH.ddl(d, DDL); await SCH.alters(d, MIG); }); return d; }
 
 /* ---------------- reading the uploaded sheet: .xlsx (a zip of XML) or .csv ---------------- */
@@ -217,7 +220,7 @@ async function counts(d, id) {
 }
 const J = (t, d) => { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } };
 const out = (c) => ({ id: c.id, name: c.name, subject: c.subject, body: c.body, brief: c.brief || "", eyebrow: c.eyebrow || "", cols: J(c.cols, []), attachment: c.att_name ? { name: c.att_name, mime: c.att_mime, size: c.att_size } : null, status: c.status, total: c.total, created_by: c.created_by, created_at: c.created_at, started_at: c.started_at, done_at: c.done_at });
-async function getC(d, id) { const c = await one(d, "SELECT * FROM camp_campaigns WHERE id=?1", clip(id, 40)); if (!c) throw err("Campaign not found.", 404); return c; }
+async function getC(d, id, env) { const c = await one(d, "SELECT * FROM camp_campaigns WHERE id=?1" + AND(acc(env)), clip(id, 40));   /* v56.7 */ if (!c) throw err("Campaign not found.", 404); return c; }
 const checkText = (b) => {
   const subject = clip(b.subject, 200).trim(), body = clip(b.body, 20000).trim(), brief = clip(b.brief, 3000).trim();
   if (!brief && !subject) throw err("Write what the email is about (or a subject)."); if (!brief && body.length < 10) throw err("Write the message.");
@@ -229,19 +232,19 @@ export async function create(env, b, by) {
   const rows = await readSheet(b.file, b.filename), m = mapColumns(rows), r = recipientsFrom(rows, m, await unsubSet(d));
   if (!r.list.length) throw err("No valid email addresses found in the sheet.");
   const id = "cp" + randId(14), now = nowIso(), att = await putAttachment(env, id, b);
-  await run(d, "INSERT INTO camp_campaigns (id, name, subject, body, att_name, att_mime, att_size, status, total, created_by, created_at, updated_at, brief, cols, eyebrow) VALUES (?1,?2,?3,?4,?5,?6,?7,'draft',?8,?9,?10,?10,?11,?12,?13)",
-    id, clip(b.name, 120).trim() || (t.subject || t.brief).slice(0, 80), t.subject, t.body, att ? att.name : null, att ? att.mime : null, att ? att.size : null, r.list.length, clip(by, 160), now, t.brief, JSON.stringify(m.header ? m.headers.filter(Boolean).slice(0, 40) : []), t.eyebrow || null);
+  await run(d, "INSERT INTO camp_campaigns (id, name, subject, body, att_name, att_mime, att_size, status, total, created_by, created_at, updated_at, brief, cols, eyebrow, owner_email) VALUES (?1,?2,?3,?4,?5,?6,?7,'draft',?8,?9,?10,?10,?11,?12,?13,?14)",
+    id, clip(b.name, 120).trim() || (t.subject || t.brief).slice(0, 80), t.subject, t.body, att ? att.name : null, att ? att.mime : null, att ? att.size : null, r.list.length, clip(by, 160), now, t.brief, JSON.stringify(m.header ? m.headers.filter(Boolean).slice(0, 40) : []), t.eyebrow || null, ownerOf(env));
   for (let i = 0; i < r.list.length; i += 90) await d.batch(r.list.slice(i, i + 90).map((p) => d.prepare("INSERT OR IGNORE INTO camp_recips (id, campaign_id, email, name, company, work, fields, status, sel) VALUES (?1,?2,?3,?4,?5,?6,?7,'pending',1)").bind("cr" + randId(14), id, p.email, p.name, p.company, p.work, JSON.stringify(p.fields))));
-  return { campaign: out(await getC(d, id)), counts: await counts(d, id), skipped: { invalid: r.invalid, duplicates: r.duplicates, optedOut: r.optedOut, truncated: r.truncated } };
+  return { campaign: out(await getC(d, id, env)), counts: await counts(d, id), skipped: { invalid: r.invalid, duplicates: r.duplicates, optedOut: r.optedOut, truncated: r.truncated } };
 }
 export async function list(env) {
-  const d = await campDb(env), L = await all(d, "SELECT * FROM camp_campaigns ORDER BY created_at DESC LIMIT 100");
+  const d = await campDb(env), L = await all(d, "SELECT * FROM camp_campaigns" + WHR(vw(env)) + " ORDER BY created_at DESC LIMIT 100");
   const items = []; for (const c of L) items.push(Object.assign(out(c), { counts: await counts(d, c.id) }));
   let how = null; try { how = await sender(env); } catch (e) { how = { via: null, reason: e.message }; }
   return { items, sender: how, cap: dailyCap(env), today: await sentToday(d), optedOut: (await one(d, "SELECT COUNT(*) n FROM camp_unsub")).n || 0 };
 }
 export async function detail(env, id, q) {
-  const d = await campDb(env), c = await getC(d, id), st = clip((q && q.status) || "", 20), off = Math.max(0, +((q && q.offset) || 0)), text = clip((q && q.q) || "", 80).toLowerCase().trim();
+  const d = await campDb(env), c = await getC(d, id, env), st = clip((q && q.status) || "", 20), off = Math.max(0, +((q && q.offset) || 0)), text = clip((q && q.q) || "", 80).toLowerCase().trim();
   const where = ["campaign_id=?1"], args = [c.id];
   if (st === "selected") where.push("sel=1"); else if (st === "unwritten") where.push("(ai IS NULL OR ai='' OR ai='failed')"); else if (st === "written") where.push("ai IN ('ready','edited')"); else if (st) { where.push("status=?" + (args.length + 1)); args.push(st); }
   if (text) { where.push("(lower(email) LIKE ?" + (args.length + 1) + " OR lower(name) LIKE ?" + (args.length + 1) + " OR lower(company) LIKE ?" + (args.length + 1) + " OR lower(COALESCE(work,'')) LIKE ?" + (args.length + 1) + " OR lower(COALESCE(fields,'')) LIKE ?" + (args.length + 1) + ")"); args.push("%" + text + "%"); }
@@ -254,19 +257,19 @@ export async function detail(env, id, q) {
       status: r.status, error: r.error, via: r.via, sent_at: r.sent_at, reply_at: r.reply_at, reply: r.reply_text, key_sent_at: r.key_sent_at })) };
 }
 export async function update(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id); if (c.status === "done") throw err("This campaign is finished. Make a new one.");
+  const d = await campDb(env), c = await getC(d, id, env); if (c.status === "done") throw err("This campaign is finished. Make a new one.");
   const t = checkText(b); await run(d, "UPDATE camp_campaigns SET subject=?2, body=?3, name=COALESCE(NULLIF(?4,''), name), updated_at=?5, brief=?6, eyebrow=COALESCE(NULLIF(?7,''), eyebrow) WHERE id=?1", c.id, t.subject, t.body, clip(b.name, 120).trim(), nowIso(), t.brief, t.eyebrow);
   return detail(env, c.id);
 }
 export async function remove(env, id) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   await d.batch([d.prepare("DELETE FROM camp_recips WHERE campaign_id=?1").bind(c.id), d.prepare("DELETE FROM camp_campaigns WHERE id=?1").bind(c.id)]);
   if (env.CHAT_KV) await env.CHAT_KV.delete(attKey(c.id)).catch(() => {});
   return { deleted: true };
 }
 /* a test mail to yourself, filled in with the first person's name (or a sample) */
 export async function test(env, id, to, by, b) {
-  const d = await campDb(env), c = await getC(d, id), dest = cleanEmail(to); if (!dest) throw err("Type the email for the test.");
+  const d = await campDb(env), c = await getC(d, id, env), dest = cleanEmail(to); if (!dest) throw err("Type the email for the test.");
   const p = (b && b.rid && await one(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id)) || (await one(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 AND sel=1 AND ai IN ('ready','edited') ORDER BY rowid LIMIT 1", c.id)) ||
     (await one(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 AND name != '' LIMIT 1", c.id)) || { name: "Ravi Kumar", company: "Example Studio", email: dest };
   const how = await sender(env), data = await getAttachment(env, c), m = render(c, p, data ? { name: c.att_name, size: c.att_size } : null);
@@ -274,14 +277,14 @@ export async function test(env, id, to, by, b) {
   return { test: true, to: dest, via: r.via, as: p.name || p.email };
 }
 export async function setStatus(env, id, status) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   if (status === "sending" && c.status === "done") throw err("This campaign is finished.");
   await run(d, "UPDATE camp_campaigns SET status=?2, started_at=COALESCE(started_at, CASE WHEN ?2='sending' THEN ?3 END), updated_at=?3 WHERE id=?1", c.id, status, nowIso());
   return detail(env, c.id);
 }
 /* send the next few; the Admin page calls this again and again while "Sending" is on */
 export async function batch(env, id, by) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   if (c.status !== "sending") return Object.assign(await detail(env, c.id), { stop: "not_sending" });
   const cap = dailyCap(env), today = await sentToday(d), room = Math.min(BATCH, cap - today);
   if (room <= 0) return Object.assign(await detail(env, c.id), { stop: "daily_limit" });
@@ -307,7 +310,7 @@ export async function batch(env, id, by) {
 }
 /* failed ones back to the queue */
 export async function retry(env, id) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   await run(d, "UPDATE camp_recips SET status='pending', error=NULL WHERE campaign_id=?1 AND status='failed'", c.id);
   if (c.status === "done") await run(d, "UPDATE camp_campaigns SET status='paused', done_at=NULL WHERE id=?1", c.id);
   return detail(env, c.id);
@@ -315,7 +318,7 @@ export async function retry(env, id) {
 /* replies: a later message in the same Gmail thread from that person. "STOP" (or unsubscribe) = opt out for good. */
 export const isStop = (t) => /^\s*(stop|unsubscribe|remove me|please remove|no thanks?|not interested)\b/i.test(String(t || ""));
 export async function checkReplies(env, id) {
-  const d = await campDb(env), c = await getC(d, id), how = await sender(env);
+  const d = await campDb(env), c = await getC(d, id, env), how = await sender(env);
   if (how.via !== "gmail") throw err("Reply tracking needs the Gmail mailbox connected (Admin ▸ Studio ▸ Inbox).", 409);
   const GO = await import("./brain/google.js"), IB = await import("./sinbox.js");
   const L = await all(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 AND status='sent' AND thread_id != '' ORDER BY COALESCE(reply_at,'') , sent_at LIMIT 40", c.id);
@@ -332,7 +335,7 @@ export async function checkReplies(env, id) {
 }
 /* the person asked for a key: send it in the same Gmail thread (Admin ▸ Studio's key mail) */
 export async function sendKey(env, rid, b, by) {
-  const d = await campDb(env), p = await one(d, "SELECT * FROM camp_recips WHERE id=?1", clip(rid, 40)); if (!p) throw err("Not found.", 404);
+  const d = await campDb(env), p = await one(d, "SELECT r.* FROM camp_recips r JOIN camp_campaigns c ON c.id=r.campaign_id WHERE r.id=?1" + AND(acc(env, "c")), clip(rid, 40)); if (!p) throw err("Not found.", 404);   /* v56.7 */
   const IB = await import("./sinbox.js"); let r;
   if (p.thread_id) {   // reply inside the thread: find their latest message in it
     const GO = await import("./brain/google.js"), s = await IB.status(env);
@@ -388,7 +391,7 @@ export async function writeOne(env, c, p) {
 }
 /* write the next few (in parallel); the Admin page calls this again and again until all selected people have their message */
 export async function write(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   if (!aiOn(env)) throw err("AI writing isn't available on the website right now. Write the message template instead, it is filled in per person.", 503);
   const redo = b && b.rid ? await all(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id) : null;
   const L = redo || await all(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 AND sel=1 AND status='pending' AND (ai IS NULL OR ai='' OR ai='failed') ORDER BY rowid LIMIT 4", c.id);
@@ -403,20 +406,20 @@ export async function write(env, id, b) {
 }
 /* review: change one person's subject / message, or tick / untick people */
 export async function editRecipient(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id), p = await one(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id); if (!p) throw err("Not found.", 404);
+  const d = await campDb(env), c = await getC(d, id, env), p = await one(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id); if (!p) throw err("Not found.", 404);
   const subject = clip(b.subject, 200).trim(), body = clip(b.body, 20000).trim(); if (!subject || body.length < 10) throw err("Write a subject and a message.");
   await run(d, "UPDATE camp_recips SET subject=?2, body=?3, ai='edited' WHERE id=?1", p.id, subject, body);
   return { recipient: { id: p.id, subject, body, ai: "edited" } };
 }
 export async function select(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id), on = b.sel ? 1 : 0;
+  const d = await campDb(env), c = await getC(d, id, env), on = b.sel ? 1 : 0;
   if (b.all) await run(d, "UPDATE camp_recips SET sel=?2 WHERE campaign_id=?1 AND status='pending'", c.id, on);
   else { const ids = [].concat(b.ids || []).slice(0, 5000).map((x) => clip(x, 40)); for (let i = 0; i < ids.length; i += 90) await d.batch(ids.slice(i, i + 90).map((x) => d.prepare("UPDATE camp_recips SET sel=?3 WHERE id=?1 AND campaign_id=?2").bind(x, c.id, on))); }
   return { counts: await counts(d, c.id) };
 }
 /* add or change the attachment at any time before sending (any file type, up to 10 MB) */
 export async function attach(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id);
+  const d = await campDb(env), c = await getC(d, id, env);
   if (!b.att) { if (env.CHAT_KV) await env.CHAT_KV.delete(attKey(c.id)).catch(() => {}); await run(d, "UPDATE camp_campaigns SET att_name=NULL, att_mime=NULL, att_size=NULL, updated_at=?2 WHERE id=?1", c.id, nowIso()); return detail(env, c.id); }
   const a = await putAttachment(env, c.id, b);
   await run(d, "UPDATE camp_campaigns SET att_name=?2, att_mime=?3, att_size=?4, updated_at=?5 WHERE id=?1", c.id, a.name, a.mime, a.size, nowIso());
@@ -425,7 +428,7 @@ export async function attach(env, id, b) {
 /* everything in one sheet: the uploaded columns + status + the personal subject and message */
 const cellCsv = (v) => { let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 export async function exportCsv(env, id) {
-  const d = await campDb(env), c = await getC(d, id), L = await all(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 ORDER BY rowid", c.id);
+  const d = await campDb(env), c = await getC(d, id, env), L = await all(d, "SELECT * FROM camp_recips WHERE campaign_id=?1 ORDER BY rowid", c.id);
   const cols = J(c.cols, []), extra = [...new Set([].concat(...L.map((r) => Object.keys(J(r.fields, {})))))].filter((k) => cols.indexOf(k) < 0);
   const head = cols.concat(extra).filter((h) => !/^(e-?mail|name|company|work)$/i.test(String(h).trim())), rows = [["Email", "Name", "Company", "Work"].concat(head, ["Selected", "Status", "Subject", "Message", "Sent at", "Replied at", "Reply", "Key sent at", "Error"])];
   L.forEach((r) => { const f = J(r.fields, {}); rows.push([r.email, r.name, r.company, r.work || ""].concat(head.map((h) => f[h] || ""), [r.sel === 0 ? "no" : "yes", r.status, r.subject || "", r.body || "", r.sent_at || "", r.reply_at || "", r.reply_text || "", r.key_sent_at || "", r.error || ""])); });
@@ -434,7 +437,7 @@ export async function exportCsv(env, id) {
 
 /* the exact email one person will get (for the review screen) */
 export async function preview(env, id, b) {
-  const d = await campDb(env), c = await getC(d, id), p = (b.rid && await one(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id)) || { name: "Ravi Kumar", company: "Example Studio", email: "ravi@example.com" };
+  const d = await campDb(env), c = await getC(d, id, env), p = (b.rid && await one(d, "SELECT * FROM camp_recips WHERE id=?1 AND campaign_id=?2", clip(b.rid, 40), c.id)) || { name: "Ravi Kumar", company: "Example Studio", email: "ravi@example.com" };
   const q = Object.assign({}, p, b.subject != null ? { subject: clip(b.subject, 200) } : {}, b.body != null ? { body: clip(b.body, 20000) } : {});
   const m = render(c, q, c.att_name ? { name: c.att_name, size: c.att_size } : null);
   return { subject: m.subject, html: m.html };
